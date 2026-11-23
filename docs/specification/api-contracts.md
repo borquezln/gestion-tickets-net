@@ -157,6 +157,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `ROLE_MANAGEMENT_DISABLED` | Gestión dinámica de roles no disponible. |
 | `DIRECTION_CODE_DUPLICATE` | Código de dirección duplicado entre activos. |
 | `DIRECTION_IN_USE` | Dirección con áreas activas. |
+| `AREA_CODE_DUPLICATE` | Código de área duplicado (único global). |
 | `AREA_IN_USE` | Área con usuarios/tickets activos. |
 | `AREA_INACTIVE` | Área inactiva. |
 | `TICKET_INVALID_STATE` | Transición inválida para el estado actual. |
@@ -399,6 +400,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Salida | Dirección actualizada. |
 | Errores | `409`, `422`. |
 
+> **Discrepancia registrada:** `description` figura en este contrato pero no en `domain-model.md` §5.6. Queda pendiente de corrección controlada y no se resuelve por suposición.
+
 ### 9.5 `POST /api/v1/directions/{id}/deactivation`
 
 | Aspecto | Definición |
@@ -439,20 +442,22 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-AREA_MANAGE`, `S-GLOBAL`. |
-| Entrada | `name`, `description?`, `direction_id`. |
-| Validaciones | Dirección activa; nombre obligatorio. |
+| Entrada | `code`, `name`, `description?`, `direction_id`. |
+| Validaciones | `code` único global; dirección activa; nombre obligatorio. |
 | Salida | `201` + área. |
-| Errores | `422`, `403`. |
+| Errores | `422`, `403`, `409` (`AREA_CODE_DUPLICATE`). |
 
 ### 10.4 `PATCH /api/v1/areas/{id}`
 
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-AREA_MANAGE`, `S-GLOBAL`. |
-| Entrada | `name`, `description`, `direction_id` (parcial). |
-| Validaciones | Dirección activa; referencias. |
+| Entrada | `code`, `name`, `description`, `direction_id` (parcial). |
+| Validaciones | `code` único global; dirección activa; referencias. |
 | Salida | Área actualizada. |
-| Errores | `422`, `409`. |
+| Errores | `422`, `409` (`AREA_CODE_DUPLICATE`). |
+
+> **Discrepancia registrada:** `description` figura en este contrato pero no en `domain-model.md` §5.7. El campo aprobado para F2-I3 es `code`; la existencia de `description` queda pendiente de corrección controlada y no se resuelve por suposición.
 
 ### 10.5 `POST /api/v1/areas/{id}/deactivation`
 

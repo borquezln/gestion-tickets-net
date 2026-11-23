@@ -140,10 +140,10 @@ Al reactivar un usuario se exige nuevo blanqueo de contraseña (D-07). No se reu
 
 En Fase 2 se deberá implementar un mecanismo seguro para establecer la primera contraseña del `SUPERUSER` inicial:
 
-- token de un solo uso;
-- vencimiento definido;
+- contraseña provisional de un solo uso de 12 caracteres;
+- vencimiento de 72 horas;
 - entrega segura, fuera del código fuente y de credenciales predeterminadas;
-- invalidación del token tras su uso o vencimiento;
+- invalidación de la contraseña provisional tras su uso o vencimiento;
 - registro del evento en `SecurityEvent`.
 
 No se introducen contraseñas fijas ni credenciales de ejemplo utilizables.

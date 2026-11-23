@@ -8,5 +8,8 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.UseSetting(
+            "ConnectionStrings:Default",
+            "Host=localhost;Port=5432;Database=gestion_tickets_dev");
     }
 }

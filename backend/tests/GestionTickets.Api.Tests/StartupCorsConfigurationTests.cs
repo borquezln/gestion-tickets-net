@@ -81,6 +81,10 @@ public sealed class StartupCorsConfigurationTests
             {
                 builder.UseSetting("Cors:AllowedOrigins:0", _validOrigin);
             }
+
+            builder.UseSetting(
+                "ConnectionStrings:Default",
+                "Host=localhost;Port=5432;Database=gestion_tickets_dev");
         }
     }
 }

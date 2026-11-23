@@ -1,0 +1,25 @@
+name: gestion-tickets
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: gestion-tickets-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gestion_tickets_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-gestion_tickets}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gestion_tickets}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - gestion_tickets_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  gestion_tickets_pgdata:
+    name: gestion_tickets_pgdata

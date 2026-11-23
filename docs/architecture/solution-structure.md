@@ -1,9 +1,9 @@
 # Estructura de la solución — Sistema de Gestión de Tickets
 
-> **Incremento F2-I2 — Estructura de solución ASP.NET Core y configuración.**
+> **Incremento F2-I3 — Persistencia PostgreSQL, entidades, migración y seed.**
 > **Estado: implementado. Pendiente de revisión y cierre del incremento.**
-> La solución backend compila y arranca y el esqueleto frontend compila y ejecuta sus pruebas; este documento refleja la estructura materializada.
-> Fuera de este incremento: PostgreSQL, EF Core, entidades, migraciones, autenticación, sesiones, autorización y funcionalidad de negocio.
+> La solución backend compila, arranca y aplica la migración inicial sobre PostgreSQL 18; las pruebas de persistencia se ejecutan con Testcontainers.
+> Fuera de este incremento: autenticación, sesiones, autorización, endpoints de negocio y seguridad de F2-I4/F2-I5.
 > `/legacy` es una carpeta transitoria y excepcional en la raíz, no una cuarta carpeta principal permanente.
 
 ## 1. Principios
@@ -20,8 +20,10 @@
 gestion-tickets-net/
 ├── README.md
 ├── .gitignore
+├── docker-compose.yml
 ├── docs/
 ├── backend/
+│   ├── .config/dotnet-tools.json
 │   ├── GestionTickets.sln
 │   ├── global.json
 │   ├── Directory.Build.props
@@ -38,9 +40,19 @@ gestion-tickets-net/
 │   │   │   └── appsettings*.json
 │   │   ├── GestionTickets.Application/
 │   │   ├── GestionTickets.Domain/
+│   │   │   ├── Entities/
+│   │   │   └── Enums/
 │   │   └── GestionTickets.Infrastructure/
+│   │       ├── DependencyInjection/
+│   │       └── Persistence/
+│   │           ├── Configurations/
+│   │           ├── Migrations/
+│   │           ├── GestionTicketsDbContext.cs
+│   │           ├── GestionTicketsDbContextFactory.cs
+│   │           └── SeedData.cs
 │   └── tests/
-│       └── GestionTickets.Api.Tests/
+│       ├── GestionTickets.Api.Tests/
+│       └── GestionTickets.Infrastructure.Tests/
 ├── frontend/
 │   ├── .nvmrc
 │   ├── index.html
@@ -76,26 +88,23 @@ gestion-tickets-net/
 
 ### 4.1 Proyectos
 
-| Proyecto | Responsabilidad | Dependencias | Estado F2-I2 |
+| Proyecto | Responsabilidad | Dependencias | Estado F2-I3 |
 |---|---|---|---|
-| `Domain` | Entidades, enums, invariantes, reglas puras. | Ninguna | Proyecto creado, sin código de dominio. |
+| `Domain` | Entidades, enums, invariantes, reglas puras. | Ninguna | Entidades y enums materializados; reglas de dominio pendientes de los casos de uso. |
 | `Application` | Casos de uso, servicios, DTOs de aplicación, interfaces, autorización, validaciones. | `Domain` | Proyecto creado, sin casos de uso. |
-| `Infrastructure` | EF Core, DbContext, configuraciones, migraciones, repositorios, archivos, settings. | `Domain`, `Application` | Proyecto creado, sin persistencia. |
-| `Api` | Composición, endpoints, middleware, auth, errores, CORS/CSRF. | `Domain`, `Application`, `Infrastructure` | Proyecto creado con arranque y CORS. |
+| `Infrastructure` | EF Core, DbContext, configuraciones, migraciones, repositorios, archivos, settings. | `Domain`, `Application` | EF Core, DbContext, configuraciones, migración `InitialCreate`, seed y factory de diseño. |
+| `Api` | Composición, endpoints, middleware, auth, errores, CORS/CSRF. | `Domain`, `Application`, `Infrastructure` | Arranque, CORS y composición de Infrastructure; sin endpoints de negocio. |
 
-Las referencias entre proyectos se materializaron exactamente con la dirección anterior. `Api` referencia a las tres capas; no existe ninguna referencia desde `Domain` hacia otras capas.
+Las referencias entre proyectos se materializaron exactamente con la dirección anterior. `Api` referencia a las tres capas; no existe ninguna referencia desde `Domain` hacia otras capas. Las pruebas de persistencia viven en `tests/GestionTickets.Infrastructure.Tests` y referencian `Infrastructure`.
 
 ### 4.2 Estructura interna
 
-Las carpetas se crearon como estructura de trabajo; las que aún no tienen código contienen un `.gitkeep`. `Directory.Build.props` centraliza `Nullable`, `ImplicitUsings` y `TreatWarningsAsErrors` para todos los proyectos. En la estructura interna de `Api`, `Configuration/` es la única adición respecto de la estructura prevista y aloja la configuración tipada.
+Las carpetas se crearon como estructura de trabajo; las que aún no tienen código contienen un `.gitkeep`. `Directory.Build.props` centraliza `Nullable`, `ImplicitUsings` y `TreatWarningsAsErrors` para todos los proyectos. En F2-I3 se materializaron las entidades y enums de `Domain`, la persistencia de `Infrastructure` y el proyecto de pruebas de persistencia.
 
 ```text
 backend/src/GestionTickets.Domain/
-├── Common/
-├── Enums/
 ├── Entities/
-├── ValueObjects/
-└── Services/
+└── Enums/
 
 backend/src/GestionTickets.Application/
 ├── Abstractions/
@@ -107,14 +116,13 @@ backend/src/GestionTickets.Application/
 └── Validation/
 
 backend/src/GestionTickets.Infrastructure/
-├── Persistence/
-│   ├── Configurations/
-│   ├── Migrations/
-│   └── Repositories/
-├── Files/
-├── Security/
-├── Time/
-└── DependencyInjection/
+├── DependencyInjection/
+└── Persistence/
+    ├── Configurations/
+    ├── Migrations/
+    ├── GestionTicketsDbContext.cs
+    ├── GestionTicketsDbContextFactory.cs
+    └── SeedData.cs
 
 backend/src/GestionTickets.Api/
 ├── Configuration/
@@ -125,6 +133,10 @@ backend/src/GestionTickets.Api/
 ├── Mappings/
 ├── Program.cs
 └── appsettings*.json
+
+backend/tests/GestionTickets.Infrastructure.Tests/
+├── PersistenceIntegrationTests.cs
+└── PostgresFixture.cs
 ```
 
 ### 4.3 DTOs y contratos de transporte
@@ -137,7 +149,7 @@ backend/src/GestionTickets.Api/
 
 ### 4.4 Migraciones
 
-`backend/src/GestionTickets.Infrastructure/Persistence/Migrations/`. Generación y aplicación mediante `dotnet-ef` versionado (ver `development-environment.md`). La carpeta y el manifiesto de herramientas se completan en el incremento de persistencia (F2-I3).
+`backend/src/GestionTickets.Infrastructure/Persistence/Migrations/`. La migración `InitialCreate` y el manifiesto `backend/.config/dotnet-tools.json` (dotnet-ef 10.0.15) quedaron materializados en F2-I3. La generación y aplicación se realizan con `dotnet-ef` versionado; ver `development-environment.md`. La factory de diseño permite generar migraciones sin depender de la configuración del host y usa `GESTION_TICKETS_CONNECTION` para aplicar la migración.
 
 ### 4.5 Configuración
 
@@ -148,17 +160,18 @@ Configuración implementada en F2-I2:
 - `Cors:AllowedOrigins`: allowlist exacta de orígenes frontend. En `appsettings.json` queda vacía; `appsettings.Development.json` declara `https://localhost:5173`.
 - La API valida la allowlist al arrancar: exige al menos un origen, HTTPS, sin comodines, sin ruta, query, fragmento ni barra final. Un valor inválido o ausente impide el arranque.
 - El origen configurado se aplica con credenciales habilitadas (`AllowCredentials`), conforme a `security-design.md` §11 y ADR-017.
-- No se configuró cadena de conexión ni User Secrets: ambos pertenecen a los incrementos de persistencia y seguridad.
+- `ConnectionStrings:Default` es obligatoria para `AddInfrastructure`; se configura por User Secrets o variables de entorno y no se versiona. La factory de diseño de EF Core acepta `GESTION_TICKETS_CONNECTION` para operaciones de migración.
 
 ### 4.6 Arranque y composición
 
 `Program.cs` usa el modelo de hosting mínimo de ASP.NET Core y compone:
 
 1. La configuración de la API y su política CORS (`AddApiConfiguration`).
-2. La redirección HTTPS.
-3. El enrutamiento y la política CORS.
+2. El `DbContext` de EF Core y la cadena de conexión (`AddInfrastructure`).
+3. La redirección HTTPS.
+4. El enrutamiento y la política CORS.
 
-No se registran endpoints, autenticación, autorización, persistencia ni servicios de dominio en este incremento. El tipo `Program` se expone como parcial para las pruebas de integración.
+No se registran endpoints, autenticación ni autorización en este incremento. La persistencia queda registrada y la API puede arrancar sin conectarse a PostgreSQL. El tipo `Program` se expone como parcial para las pruebas de integración.
 
 ### 4.7 Validaciones del backend
 
@@ -172,9 +185,10 @@ dotnet run --project src/GestionTickets.Api --launch-profile https
 ```
 
 - `dotnet build` debe finalizar sin advertencias ni errores.
-- `dotnet test` ejecuta las pruebas de arranque y configuración de `GestionTickets.Api.Tests`.
+- `dotnet test` ejecuta las pruebas de arranque y configuración de `GestionTickets.Api.Tests` y las pruebas de persistencia de `GestionTickets.Infrastructure.Tests`.
+- Las pruebas de persistencia requieren Docker y usan Testcontainers con `postgres:18`; aplican `InitialCreate` y validan seed, restricciones, índices y numeración de tickets.
 - `dotnet run` debe escuchar en `https://localhost:5001`; una ruta inexistente responde `404`.
-- Las pruebas verifican que la aplicación arranca, que el origen configurado pasa el preflight CORS con credenciales, que un origen desconocido no recibe cabecera de permiso y que la validación de configuración rechaza orígenes inválidos.
+- Las pruebas de API verifican que la aplicación arranca, que el origen configurado pasa el preflight CORS con credenciales, que un origen desconocido no recibe cabecera de permiso y que la validación de configuración rechaza orígenes inválidos.
 
 ## 5. Frontend
 
@@ -273,7 +287,9 @@ PascalCase tipos/métodos/propiedades públicas; camelCase variables/parámetros
 
 ### 8.2 Base de datos (PostgreSQL)
 
-Tablas/columnas `snake_case`; PK `id` (uuid); FK `<entidad>_id`; índices `ix_<tabla>_<columna(s)>`; unicidad `uq_<tabla>_<columna(s)>`.
+Tablas/columnas `snake_case`; PK `pk_<tabla>` con columna `id` (uuid); FK `fk_<tabla>_<columna>`; índices `ix_<tabla>_<columna(s)>`; unicidad `uq_<tabla>_<columna(s)>`; checks `ck_<tabla>_<regla>`. `text` por defecto; `varchar(n)` sólo con límite aprobado; enums como `varchar(50)` en `UPPER_SNAKE_CASE`; temporales `timestamptz`; JSON `jsonb`. La unicidad funcional de `legajo`, `username` y `email` se implementa con índices únicos sobre `lower(...)`; los códigos reutilizables se protegen con índices únicos parciales `WHERE is_active`. La numeración de tickets usa la secuencia `ticket_number_seq`.
+
+Límites aprobados en F2-I3: enums, códigos, `key`, `legajo`, `username`, `resource` y `action` usan `varchar(50)`; `email` e `identifier`, `varchar(254)`; `ip_address`, `varchar(45)`; `checksum`, `varchar(64)`; `content_type` y `entity_type`, `varchar(100)`; `original_file_name`, `varchar(255)`; `storage_key`, `varchar(200)`. El resto de los textos usa `text`.
 
 ### 8.3 Frontend (TypeScript/React)
 
@@ -308,11 +324,10 @@ No agregar funcionalidades fuera de la especificación sin actualizar primero la
 
 | Tema | Incremento previsto |
 |---|---|
-| PostgreSQL, EF Core, entidades, migraciones y `dotnet-ef` | F2-I3 |
 | Autenticación, sesiones, contraseñas y autorización | F2-I4 |
 | Seguridad, logs y comprobantes | F2-I5 |
 | Integración frontend con la API (cliente HTTP y `.env*`) | Pendiente de asignación |
 | Funcionalidades de negocio del frontend | Pendiente de asignación |
 | Entorno de desarrollo, pruebas y documentación técnica | F2-I6 |
 
-PD-010 quedó materializado en F2-I2: el frontend existe y ejecuta Vitest + React Testing Library + jsdom + coverage V8. No se implementó funcionalidad de negocio ni integración con la API.
+F2-I3 quedó materializado: PostgreSQL 18 por Docker Compose, EF Core, entidades, migración `InitialCreate`, seed y pruebas de persistencia con Testcontainers. PD-010 quedó materializado en F2-I2: el frontend existe y ejecuta Vitest + React Testing Library + jsdom + coverage V8. No se implementó funcionalidad de negocio ni integración con la API.

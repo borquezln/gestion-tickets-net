@@ -112,8 +112,8 @@
 - **Decisión:** Versión/ETag con `If-Match`; conflicto `409`; `Idempotency-Key` opcional para altas.
 - **Impacto:** API y concurrencia.
 
-### D-28 — Seed inicial
-- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. Las aclaraciones de la Fase 1 exigen que se cree sin contraseña utilizable.
+### D-28 - Seed inicial
+- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. Las aclaraciones de la Fase 1 exigen que se cree sin contraseña utilizable; la activación con contraseña provisional se implementa en F2-I4 (PD-007).
 - **Impacto:** Inicialización y seguridad.
 
 ### D-29 — Dirección del ticket
@@ -170,7 +170,7 @@
 | Trazabilidad de eliminaciones/restauraciones | Se registran como eventos históricos en `TicketTimelineEntry`; los campos actuales de `Ticket` sólo reflejan la última operación. |
 | Historial vs auditoría | `P-TICKET_VIEW_HISTORY` y `P-AUDIT_VIEW` permanecen separados; `AGENT` accede a auditoría sólo de sus tickets asignados. |
 | Seed del `SUPERUSER` inicial | Se crea sin contraseña utilizable; debe establecer contraseña antes de operar. |
-| Activación inicial del `SUPERUSER` | Requiere token de un solo uso, vencimiento y entrega segura en Fase 2. |
+| Activación inicial del `SUPERUSER` | Requiere contraseña provisional de un solo uso, 12 caracteres, vencimiento de 72 horas y entrega segura en F2-I4 (PD-007). |
 
 ## 3. Contradicciones resueltas
 
@@ -220,7 +220,7 @@ No son decisiones abiertas; no bloquean la Fase 2.
 | Visibilidad de eliminados para `AGENT` | Bajo: listados. | D-03/D-35: el `AGENT` no recibe listado de eliminados en la primera versión. |
 | Reconstrucción del responsable histórico | Medio: depende de la completitud del historial. | Exige eventos de asignación con responsable anterior/posterior y creación con asignación inicial. |
 | Interacción de reasignación en reopen/restore | Bajo/medio: UX y validación. | Definir en Fase 2 el flujo exacto de reasignación o desasignación. |
-| Activación inicial del `SUPERUSER` | Medio: seguridad. | Implementar token de un solo uso, vencimiento y entrega segura en Fase 2. |
+| Activación inicial del `SUPERUSER` | Medio: seguridad. | Implementar contraseña provisional de un solo uso, 12 caracteres, vencimiento de 72 horas y entrega segura en F2-I4 (PD-007). |
 
 ## 5. Trazabilidad
 

@@ -2,16 +2,18 @@
 
 > **Incremento F2-I6 — Entorno de desarrollo, pruebas y documentación técnica.**
 > Entorno previsto, sin credenciales reales; su documentación no supone el inicio del incremento.
-> **Ajustes de F2-I2:** el backend y el esqueleto del frontend ya existen; los comandos de backend y frontend (restore/install, build, test y ejecución HTTPS) quedaron validados. PostgreSQL, EF Core y `dotnet-ef` continúan pendientes de F2-I3.
+> **Ajustes de F2-I3:** PostgreSQL 18, EF Core, `dotnet-ef`, migración inicial, seed y pruebas de persistencia quedaron materializados. Docker Compose es la vía principal para PostgreSQL; una instalación local de PostgreSQL 17 no sustituye la versión aprobada.
 
 ## 1. Versiones
 
 | Componente | Versión | Estado |
 |---|---|---|
-| .NET SDK | 10.0.403 | [A] Aprobado |
-| EF Core | 10.x | [A] Aprobado |
-| dotnet-ef | 10.x (manifest) | [P] Propuesta |
-| PostgreSQL | 18.x | [A] Aprobado (PD-011) |
+| .NET SDK | 10.0.403 (pin) | [A] Aprobado; parches por `latestPatch` |
+| EF Core | 10.0.15 | [A] Implementado |
+| Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | [A] Implementado |
+| dotnet-ef | 10.0.15 (manifest) | [A] Implementado |
+| PostgreSQL | 18.x | [A] Aprobado (PD-011); Compose usa `postgres:18` |
+| Testcontainers.PostgreSql | 4.17.0 | [A] Implementado |
 | Node.js | 24 LTS o superior | [A] Aprobado (PD-008) |
 | Gestor de paquetes | pnpm + pnpm-lock.yaml | [A] Aprobado (PD-009) |
 | VS Code | Última estable | [A] Aprobado |
@@ -21,8 +23,8 @@
 
 - `global.json` en `backend/` fijando el SDK: `{ "sdk": { "version": "10.0.403", "rollForward": "latestPatch", "allowPrerelease": false } }`.  
 - `latestPatch` permite aplicar parches del SDK sin cambiar la versión aprobada; PD-021 considera los parches mantenimiento de rutina. Si el equipo tiene instalado, por ejemplo, `10.0.404`, ese parche se usa automáticamente.  
-- Manifiesto local de herramientas: `backend/.config/dotnet-tools.json` con `dotnet-ef` en versión fijada. Se crea en F2-I3 junto con la persistencia; no forma parte de F2-I2.  
-- Instalación de herramientas: `dotnet tool restore` (después de F2-I3).
+- Manifiesto local de herramientas: `backend/.config/dotnet-tools.json` con `dotnet-ef` 10.0.15 fijado.  
+- Instalación de herramientas: `dotnet tool restore`.
 
 ## 3. .NET SDK y herramientas
 
@@ -31,8 +33,8 @@ Desde `backend/`:
 ```bash
 dotnet --version
 dotnet --list-sdks
-dotnet tool restore       # disponible a partir de F2-I3
-dotnet ef --version       # disponible a partir de F2-I3
+dotnet tool restore
+dotnet ef --version
 ```
 
 Extensiones VS Code: C# Dev Kit, .NET, ESLint, Prettier, GitLens (opcional), REST Client (opcional).
@@ -46,28 +48,50 @@ dotnet test GestionTickets.sln
 dotnet run --project src/GestionTickets.Api --launch-profile https
 ```
 
-Los comandos de migración se incorporan con F2-I3:
+Comandos de migración:
 
 ```bash
 dotnet ef migrations add <Nombre> --project src/GestionTickets.Infrastructure --startup-project src/GestionTickets.Api
+dotnet ef migrations script --project src/GestionTickets.Infrastructure --startup-project src/GestionTickets.Api
 dotnet ef database update --project src/GestionTickets.Infrastructure --startup-project src/GestionTickets.Api
 ```
 
+La factory de diseño de EF Core usa `GESTION_TICKETS_CONNECTION`; si no está definida, usa una cadena local sin credenciales. Para aplicar la migración, definirla con las credenciales de desarrollo (ver §4 y §8).
+
 ## 4. PostgreSQL
 
-- Instalar PostgreSQL 18 (versión aprobada, PD-011).  
-- Crear usuario y base `gestion_tickets_dev`.  
-- No usar `postgres` con contraseña vacía en desarrollo compartido.  
-- Conexión: `Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=<usuario_dev>;Password=<secret>` (sin credenciales reales).  
-- Herramientas: `psql`, pgAdmin/DBeaver (opcional).
+La vía principal es el `docker-compose.yml` de la raíz del repositorio. Levanta PostgreSQL 18 con un volumen persistente:
+
+```bash
+docker compose up -d postgres
+docker compose ps
+docker compose logs postgres
+```
+
+- Imagen: `postgres:18`.
+- Base, usuario y contraseña de desarrollo por defecto: `gestion_tickets_dev`, `gestion_tickets`, `gestion_tickets`. Se pueden cambiar con variables de entorno `POSTGRES_DB`, `POSTGRES_USER` y `POSTGRES_PASSWORD`; los valores por defecto son sólo para desarrollo y no deben usarse en producción.
+- Puerto publicado: `5432` por defecto. Si una instalación local ya ocupa ese puerto, usar `POSTGRES_PORT=5433` y ajustar la cadena de conexión.  
+- Volumen: `gestion_tickets_pgdata`.
+- Detener: `docker compose down`. Borrar datos: `docker compose down -v`.
+- Conexión: `Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=gestion_tickets;Password=gestion_tickets` (sin credenciales reales).
+
+Alternativa local: instalar PostgreSQL 18 (PD-011). No se valida la migración contra PostgreSQL 17 ni se cambia la versión aprobada por una instalación local.
 
 ## 5. EF Core y migraciones
 
-- Paquetes NuGet en `Infrastructure` y `Api` (F2-I3).  
-- Migraciones versionadas en `Infrastructure/Persistence/Migrations/`.  
-- Desarrollo: `dotnet ef database update`.  
+- Paquetes NuGet en `Infrastructure` y `Api`.  
+- Migraciones versionadas en `Infrastructure/Persistence/Migrations/`; `InitialCreate` es la migración inicial de F2-I3.  
+- Desarrollo: `dotnet ef database update` contra PostgreSQL 18.  
 - Producción: pipeline controlado (decisión operativa).  
-- No editar migraciones aplicadas.
+- No editar migraciones ya aplicadas; los ajustes posteriores se agregan con una migración nueva.  
+- `dotnet ef migrations script` permite revisar el SQL sin conectarse a la base.
+
+Ejemplo en PowerShell:
+
+```powershell
+$env:GESTION_TICKETS_CONNECTION = "Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=gestion_tickets;Password=gestion_tickets"
+dotnet ef database update --project src/GestionTickets.Infrastructure --startup-project src/GestionTickets.Api
+```
 
 ## 6. Node.js y gestor de paquetes
 
@@ -98,6 +122,14 @@ Configuración de workspace versionada sin secretos. Depuración backend mediant
 - Variables de entorno en producción.  
 - No se versionan secretos.
 
+`GestionTickets.Api` declara `UserSecretsId`; la cadena de conexión se configura fuera del repositorio:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=gestion_tickets;Password=gestion_tickets" --project src/GestionTickets.Api
+```
+
+La API valida que `ConnectionStrings:Default` exista al arrancar. No se conecta a PostgreSQL durante el arranque; la conexión se abre cuando se usa el `DbContext`.
+
 CORS es obligatorio en **todos** los entornos (F2-I2):
 
 ```json
@@ -122,16 +154,9 @@ Cors__AllowedOrigins__1=https://admin.example.com
 
 Frontend (F2-I2): el cliente HTTP y los archivos `.env.development`/`.env.example` quedan pendientes de un incremento posterior, todavía sin asignación en el plan actual. La URL base prevista es `https://localhost:5001` con prefijo `/api/v1`.
 
-User Secrets (a partir de F2-I3, cuando exista la cadena de conexión):
-
-```bash
-dotnet user-secrets init --project src/GestionTickets.Api
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=<usuario>;Password=<secret>" --project src/GestionTickets.Api
-```
-
 ## 9. Ejecución local y topología segura
 
-- PostgreSQL primero.  
+- PostgreSQL primero: `docker compose up -d postgres`.  
 - HTTPS ya está configurado en backend (`https://localhost:5001`) y frontend (`https://localhost:5173` con Vite y `@vitejs/plugin-basic-ssl`; certificado autofirmado de desarrollo).
 - CORS permite origen exacto `https://localhost:5173` con credenciales.  
 - React usa `credentials: 'include'`.  
@@ -145,12 +170,13 @@ dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Da
 ### 10.1 Backend
 
 - Framework: xUnit.  
-- Proyecto materializado en F2-I2: `backend/tests/GestionTickets.Api.Tests/`.  
-- Pruebas de arranque con `WebApplicationFactory<Program>`: host levantado y ruta inexistente `404`.  
-- Pruebas de configuración: validación de orígenes CORS y preflight permitido/rechazado.  
-- Unitarias de dominio (invariantes, máquina de estados, elegibilidad) se agregan con el dominio.  
-- Aplicación con repositorios en memoria/mocks.  
-- Integración con base de datos de prueba y autenticación (F2-I3/F2-I4).
+- `backend/tests/GestionTickets.Api.Tests/`: pruebas de arranque y configuración con `WebApplicationFactory<Program>`.  
+- `backend/tests/GestionTickets.Infrastructure.Tests/`: pruebas de persistencia con Testcontainers PostgreSQL 18. Aplican `InitialCreate` y validan seed, índices, restricciones, numeración de tickets y modelo.
+- Unitarias de dominio (invariantes, máquina de estados, elegibilidad) se agregan con los casos de uso.
+- Aplicación con repositorios en memoria/mocks.
+- Integración con autenticación en F2-I4.
+
+Las pruebas de persistencia requieren Docker en ejecución. Si Docker no está disponible, el fixture falla con un mensaje que indica iniciar Docker Desktop; no se sustituyen por una base local de otra versión.
 
 ### 10.2 Frontend
 
@@ -161,9 +187,9 @@ dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Da
 
 ### 10.3 Base de datos de pruebas
 
-- Base separada `gestion_tickets_test` o contenedor PostgreSQL.  
-- Aplicar migraciones antes de integración.  
-- Limpiar datos entre pruebas.
+- Contenedor PostgreSQL 18 por Testcontainers; base `gestion_tickets_test`.  
+- Las migraciones se aplican antes de las pruebas.  
+- Cada prueba usa datos únicos para no depender del orden de ejecución; no se comparte la base local de desarrollo.
 
 ## 11. Git
 
@@ -181,7 +207,7 @@ Descripción, referencia al incremento, verificación de ausencia de secretos, c
 
 ### 11.4 Ignorados
 
-`bin/`, `obj/`, `node_modules/`, archivos de entorno con secretos, User Secrets, logs, archivos de IDE locales, `.env*` con valores sensibles. `.gitignore` debe cubrirlos al crear proyectos.
+`bin/`, `obj/`, `node_modules/`, archivos de entorno con secretos, User Secrets, logs, archivos de IDE locales, `.env*` con valores sensibles y datos de volúmenes Docker. `.gitignore` debe cubrirlos al crear proyectos.
 
 ## 12. Uso de OpenCode
 
@@ -189,4 +215,4 @@ Revisar código generado, no incluir secretos en prompts/archivos, validar propu
 
 ## 13. Trazabilidad
 
-Stack, zona horaria D-14/D-37, sin secretos en repositorio, PostgreSQL, seguridad según `security-and-sessions.md`.
+Stack, zona horaria D-14/D-37, sin secretos en repositorio, PostgreSQL 18, seguridad según `security-and-sessions.md`.

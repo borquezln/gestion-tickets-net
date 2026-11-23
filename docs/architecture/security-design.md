@@ -87,7 +87,7 @@ Hash seguro, sin texto plano y sin registro en logs; política configurable (D-2
 
 El seed crea una `Direction` y un `Area` mínimas, junto con una `UserAreaMembership` activa para la cuenta bootstrap `superuser@organizacion`. La cuenta conserva una membresía activa durante su ciclo de vida; no se adopta una excepción de membresía para `SUPERUSER`.
 
-El `SUPERUSER` recibe una contraseña provisional aleatoria, generada por el sistema, de un solo uso y válida durante 72 horas. En su primer acceso sólo puede cambiarla obligatoriamente; hasta completar ese cambio no puede acceder a ninguna otra función. La contraseña provisional se invalida tras usarse o al vencer.
+El seed no genera ni persiste una contraseña utilizable: `password_hash` y `password_set_at` quedan nulos. La activación con contraseña provisional aleatoria, de un solo uso y válida durante 72 horas corresponde a F2-I4 (PD-007). Hasta completar la activación, la cuenta no puede iniciar sesión ni acceder a ninguna función.
 
 ## 7. Fuerza bruta
 

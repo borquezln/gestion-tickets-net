@@ -93,7 +93,7 @@ Exponer recursos, aplicar autorización por operación, validar entradas y domin
 
 ## 6. Persistencia
 
-PostgreSQL + EF Core, UUID subrogados, identificadores funcionales únicos, UTC en base de datos, zona de negocio aplicada en aplicación/presentación, historial inmutable, auditoría y seguridad separadas, archivos con metadatos/checksum, sin migración de datos históricos y seed con `SUPERUSER` inicial con contraseña provisional de un solo uso.
+PostgreSQL + EF Core, UUID subrogados, identificadores funcionales únicos, UTC en base de datos, zona de negocio aplicada en aplicación/presentación, historial inmutable, auditoría y seguridad separadas, archivos con metadatos/checksum, sin migración de datos históricos y seed con `SUPERUSER` inicial sin contraseña utilizable; la activación provisional se implementa en F2-I4 (PD-007).
 
 ## 7. Principios de diseño
 
@@ -135,7 +135,7 @@ Dominio rico, autorización centralizada, validación en servidor, concurrencia 
 ### ADR-007 — Arquitectura en capas proporcional
 
 - **Estado:** [A] Aprobado.  
-- **Contexto:** el modelo de dominio documentado incluye los agregados `User` (con `UserAreaMembership`), `Direction` (con `Area`), `Ticket` (con `TicketClosure`, `TicketReceipt`, `TicketTimelineEntry`), además de `Role`, `Permission`, `RolePermission`, `AuditEntry`, `SecurityEvent` y `SystemSetting`. Existen catálogos (`Role`, `Permission`, tipos y estados de ticket) y objetos de valor (`TicketReopen`, `TicketDeletion`, `TicketAssignment`). Las relaciones incluyen membresías múltiples por usuario, cierres históricos, historial inmutable y auditoría separada de seguridad.  
+- **Contexto:** el modelo de dominio documentado incluye los agregados `User` (con `UserAreaMembership`), `Direction` (con `Area`), `Ticket` (con `TicketClosure`, `TicketReceipt`, `TicketTimelineEntry`), además de `Role`, `Permission`, `RolePermission`, `AuditEntry`, `SecurityEvent` y `SystemSetting`. Existen catálogos (`Role`, `Permission`, tipos y estados de ticket) y objetos de valor (`TicketDeletion`, `TicketAssignment`). La reapertura se registra en `TicketTimelineEntry`, no en una entidad separada. Las relaciones incluyen membresías múltiples por usuario, cierres históricos, historial inmutable y auditoría separada de seguridad.  
 - **Decisión:** cuatro proyectos: `Api`, `Application`, `Domain`, `Infrastructure`.  
 - **Consecuencias:** dependencias hacia el dominio; sin proyectos adicionales sin responsabilidad concreta.
 

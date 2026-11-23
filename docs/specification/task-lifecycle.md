@@ -47,7 +47,6 @@ La eliminación **no** es un estado. Es una marca independiente (`is_deleted`, `
 | `deleted_by_user_id` | uuid? | Actor de la eliminación. |
 | `deletion_reason` | text? | Obligatorio al eliminar (D-34). |
 | `last_closure_id` | uuid? | Último `TicketClosure`; permite consultar el cierre más reciente. |
-| `last_reopen` | `TicketReopen?` | Última reapertura; el historial conserva todas. |
 
 La dirección no se almacena en el ticket: se deriva de `Area.direction_id` (D-29).
 
@@ -81,17 +80,9 @@ Reglas:
 5. El comprobante pertenece al cierre, no al ticket completo.
 6. `last_closure_id` apunta al cierre más reciente; en un ticket abierto puede apuntar al cierre previo a la reapertura.
 
-## 5. `TicketReopen`
+## 5. Reapertura
 
-| Campo | Tipo | Regla |
-|---|---|---|
-| `reopened_at` | timestamp | Fecha de la última reapertura. |
-| `reopened_by_user_id` | uuid | Actor. |
-| `reason` | text | Obligatorio (D-30). |
-| `target_status` | `TicketStatus` | `PENDING` o `IN_PROGRESS` (D-30). |
-| `previous_closure_id` | uuid | Cierre desde el que se reabrió. |
-
-El historial conserva todas las reaperturas; `Ticket.last_reopen` sólo expone la última.
+No existe una entidad ni un value object `TicketReopen`. Cada reapertura se registra como una fila inmutable de `TicketTimelineEntry` con `event_type = REOPENED`; en `metadata` se conservan el motivo, el estado destino y el cierre previo. El estado actual del ticket se mantiene en `Ticket.status`. El historial conserva todas las reaperturas.
 
 ## 6. Diagrama de estados
 
@@ -173,7 +164,7 @@ stateDiagram-v2
 | Desde | `COMPLETED` o `CANCELLED` |
 | Hacia | `PENDING` o `IN_PROGRESS`, elegido por ticket (D-30). |
 | Precondiciones | Ticket no eliminado; si está eliminado, restaurarlo primero; motivo obligatorio; el responsable debe ser el mismo que tenía al cierre; alcance válido. Si el responsable actual está inactivo, ya no pertenece al área o dejó de ser elegible, la operación exige reasignar a un usuario activo y elegible del área o dejar el ticket sin responsable antes de reabrir. |
-| Efectos | Cambia estado; registra `TicketReopen`; evento `REOPENED`; conserva el `TicketClosure` anterior y su comprobante; auditoría. La asignación inválida no se conserva. |
+| Efectos | Cambia estado; registra `TicketTimelineEntry` con evento `REOPENED`; conserva el `TicketClosure` anterior y su comprobante; auditoría. La asignación inválida no se conserva. |
 | Datos de cierre | No se borran ni se sobrescriben; permanecen en `TicketClosure`. |
 | Asignación | Se conserva el `assigned_user_id` que tenía el ticket al cierre siempre que siga siendo elegible. Si no lo es, se permite reasignar o desasignar como excepción explícita a la inmutabilidad del ticket cerrado. Esa corrección de asignación no habilita la edición general del ticket cerrado. |
 

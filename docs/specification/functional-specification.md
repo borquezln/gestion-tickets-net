@@ -135,7 +135,7 @@ La decisión D-29 precisa que la dirección del ticket se deriva siempre de `Are
 | **`CANCELLED`** | Estado cerrado sin ejecución. |
 | **`UserAreaMembership`** | Entidad intermedia usuario–área–rol. Un usuario puede tener varias; una por área, con un solo rol por área. |
 | **`Direction`** | Unidad organizacional que agrupa áreas. Tiene código, nombre, descripción y `is_active`. |
-| **`Area`** | Unidad organizacional dependiente de una dirección; ámbito operativo de usuarios y tickets. Tiene `direction_id` e `is_active`. |
+| **`Area`** | Unidad organizacional dependiente de una dirección; ámbito operativo de usuarios y tickets. Tiene `code` único global, `direction_id` e `is_active`. |
 | **Creador** | Usuario que registra el ticket. No es necesariamente el responsable ni quien ejecuta las transiciones. |
 | **Responsable** | Usuario actualmente accountable de ejecutar el ticket. Puede estar vacío. |
 | **Ejecutor de una transición** | Usuario que realiza una acción concreta (iniciar, completar, cancelar, reabrir, eliminar, restaurar). Se registra en historial y auditoría; puede diferir del responsable. |
@@ -147,6 +147,8 @@ La decisión D-29 precisa que la dirección del ticket se deriva siempre de `Are
 | **Historial de estados** | Secuencia inmutable de transiciones de estado de un ticket. |
 | **Auditoría de negocio** | Registro de cambios de negocio con actor, fecha y datos anteriores/nuevos. No incluye lecturas ni descargas. |
 | **Alcance (scope)** | Conjunto de datos sobre el que un usuario puede operar o consultar. Es distinto del permiso de acción. |
+
+> **Discrepancia registrada:** la definición de `Direction` menciona `descripción`, pero `domain-model.md` §5.6 no modela ese campo. Queda pendiente de corrección controlada; no se resuelve por suposición.
 
 ## 5. Actores y roles aprobados
 
@@ -339,8 +341,8 @@ Detalle en [`roles-and-permissions.md`](./roles-and-permissions.md).
 
 - Administración exclusiva del Administrador (Q-004).
 - Una `Direction` agrupa áreas; cada `Area` tiene `direction_id` (D-04).
-- Dirección con PK subrogada, código editable y único, y `is_active` (Q-018).
-- Área con `is_active`; no se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación (D-18).
+- Dirección con PK subrogada, código editable y único entre activos, y `is_active` (Q-018).
+- Área con `code` único global, editable con auditoría, e `is_active`; no se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación (D-18).
 - Código de dirección editable con auditoría; se puede reutilizar un código que no esté en uso activo (D-19).
 - Prohibición de borrado físico que rompa referencias históricas (D-18).
 - La dirección del ticket se deriva de `Area.direction_id`; no hay dirección afectada separada (D-29).
@@ -525,10 +527,11 @@ Sin prescribir implementación React, la interfaz debe:
 |---|---|---|
 | RN-050 | Sólo el `SUPERUSER` administra áreas y direcciones. | Q-004 |
 | RN-051 | Una `Direction` agrupa áreas; cada `Area` tiene `direction_id`. | D-04 |
-| RN-052 | Una dirección tiene PK subrogada, código editable y único, y `is_active`. | Q-018 |
+| RN-052 | Una dirección tiene PK subrogada, código editable y único entre activos, y `is_active`. | Q-018, D-19 |
 | RN-053 | No se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación. | D-18 |
 | RN-054 | El código de dirección puede cambiarse con auditoría; se puede reutilizar un código que no esté en uso activo. | D-19 |
 | RN-055 | No se permite borrado físico que rompa referencias históricas. | Q-018, D-18 |
+| RN-056 | El código de área es único global y editable con auditoría. | Decisión F2-I3 |
 
 ### 8.5 Tickets
 
@@ -644,7 +647,7 @@ Estas reglas quedaron aprobadas por las decisiones D-29 a D-39 y se incorporan a
 | Q-015 | Asignación existe; funcionalidad nueva. | RN-040 a RN-043. | Resuelta por D-05. |
 | Q-016 | Eliminar desde cualquier estado; restaurar conservando estado previo. | RN-068, RN-069. | Resuelta por D-01. |
 | Q-017 | Historial de estados y auditoría. | RN-083 a RN-087. | Resuelta por D-22. |
-| Q-018 | Direcciones con PK subrogada, código editable único y `active`. | RN-052, RN-054, RN-055. | Resuelta por D-18/D-19. |
+| Q-018 | Direcciones con PK subrogada, código editable único entre activos y `active`. | RN-052, RN-054, RN-055. | Resuelta por D-18/D-19. |
 | Q-019 | Un archivo por ticket, local, validado, endpoint autenticado, nombre relevante. | RN-071 a RN-074. | Resuelta por D-11/D-25/D-30: un comprobante por cierre. |
 | Q-020 | Completados por solución; ingresados por creación; más estadísticas. | RN-090 a RN-098. | Resuelta por D-08. |
 | Q-021 | No se migran datos históricos. | RN-004. | Resuelta. |

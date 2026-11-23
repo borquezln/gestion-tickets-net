@@ -22,7 +22,7 @@
 |---|---|
 | Identidad y acceso | `User`, `UserAreaMembership`, `Role`, `Permission`, `RolePermission` |
 | Organización | `Direction`, `Area` |
-| Tickets | `Ticket`, `TicketClosure`, `TicketReceipt`, `TicketTimelineEntry`, `TicketReopen` (valor) |
+| Tickets | `Ticket`, `TicketClosure`, `TicketReceipt`, `TicketTimelineEntry` |
 | Auditoría | `AuditEntry` |
 | Seguridad | `SecurityEvent` |
 | Configuración | `SystemSetting` |
@@ -35,7 +35,6 @@ Entidades/valores internos:
 
 - `TicketAssignment` (valor opcional)
 - `TicketDeletion` (valor opcional)
-- `TicketReopen` (valor opcional)
 - `TicketClosure` (entidad hija, 0..N)
 - `TicketReceipt` (entidad hija de `TicketClosure`, 0..1 por cierre)
 - `TicketTimelineEntry` (entidad hija, 0..N)
@@ -63,6 +62,8 @@ Entidades internas:
 Regla: un área pertenece a una dirección; no se desactiva una dirección con áreas activas.
 
 ## 3. Diagrama entidad-relación
+
+> **Corrección controlada pendiente.** El diagrama se conserva como referencia visual; las tablas de §5 son la fuente de verdad del modelo. Quedan registradas para una corrección posterior: `Area.code`, `User.membership_version`, `version` en `Direction`, `Area` y `SystemSetting`, `TicketTimelineEntry.metadata`, las marcas temporales de `UserAreaMembership` y la ausencia de una entidad `TicketReopen`. No se modifica el diagrama en este incremento para no introducir una corrección parcial no revisada.
 
 ```mermaid
 erDiagram
@@ -299,6 +300,7 @@ erDiagram
 | `deactivation_reason` | text? | Motivo de baja. |
 | `reactivated_at` | timestamp? | Reactivación. |
 | `last_login_at` | timestamp? | Registrado en cada login exitoso (D-38). |
+| `membership_version` | int | Versión de membresías; se incrementa al cambiar rol/área y permite invalidar sesiones (ADR-018, PD-001). |
 | `created_at` | timestamp | Generado por servidor. |
 | `updated_at` | timestamp | Generado por servidor. |
 | `version` | int | Concurrencia. |
@@ -350,22 +352,25 @@ El seed crea el `SUPERUSER` inicial con `password_hash` nulo y `password_set_at`
 | Campo | Tipo | Reglas |
 |---|---|---|
 | `id` | uuid | PK. |
-| `code` | string | Único; editable con auditoría (D-19). |
+| `code` | string | Único entre activos; editable con auditoría (D-19). |
 | `name` | string | Nombre. |
 | `is_active` | boolean | No se desactiva con áreas activas (D-18). |
 | `created_at` | timestamp | Generado por servidor. |
 | `updated_at` | timestamp | Generado por servidor. |
+| `version` | int | Concurrencia (ADR-011). |
 
 ### 5.7 `Area`
 
 | Campo | Tipo | Reglas |
 |---|---|---|
 | `id` | uuid | PK. |
+| `code` | string | Único global; editable con auditoría. |
 | `name` | string | Nombre. |
 | `direction_id` | uuid | FK a `Direction`; obligatorio (D-04). |
 | `is_active` | boolean | No se desactiva con usuarios/tickets activos sin reasignación (D-18). |
 | `created_at` | timestamp | Generado por servidor. |
 | `updated_at` | timestamp | Generado por servidor. |
+| `version` | int | Concurrencia (ADR-011). |
 
 ### 5.8 `Ticket`
 
@@ -384,7 +389,6 @@ El seed crea el `SUPERUSER` inicial con `password_hash` nulo y `password_set_at`
 | `assigned_user_id` | uuid? | Responsable opcional (D-05). |
 | `created_by_user_id` | uuid | Creador; inmutable. |
 | `last_closure_id` | uuid? | Último `TicketClosure`; puede ser previo a una reapertura. |
-| `last_reopen` | `TicketReopen?` | Última reapertura; el historial conserva todas. |
 | `is_deleted` | boolean | Marca de eliminación lógica (D-01). |
 | `deleted_at` | timestamp? | Fecha de eliminación. |
 | `deleted_by_user_id` | uuid? | Actor. |
@@ -393,7 +397,7 @@ El seed crea el `SUPERUSER` inicial con `password_hash` nulo y `password_set_at`
 | `updated_at` | timestamp | Generado por servidor. |
 | `version` | int | Concurrencia (D-27). |
 
-No existe `affected_direction_id`; la dirección se obtiene de `Area.direction_id` (D-29). No existe `solution`, `solved_at`, `cancelled_at`, `cancellation_reason` ni `receipt_id` en `Ticket`; esos datos viven en `TicketClosure` (D-30).
+No existe `affected_direction_id`; la dirección se obtiene de `Area.direction_id` (D-29). No existe `solution`, `solved_at`, `cancelled_at`, `cancellation_reason` ni `receipt_id` en `Ticket`; esos datos viven en `TicketClosure` (D-30). Tampoco existe `last_reopen`: la información de reaperturas se registra exclusivamente en `TicketTimelineEntry` mediante eventos inmutables, y el estado actual se representa con `Ticket.status`.
 
 ### 5.9 `TicketClosure`
 
@@ -427,15 +431,9 @@ No se agrega `assigned_user_id` a `TicketClosure`. El responsable asignado en ca
 | `checksum` | string | Integridad. |
 | `created_at` | timestamp | Generado por servidor. |
 
-### 5.11 `TicketReopen`
+### 5.11 Reapertura
 
-| Campo | Tipo | Reglas |
-|---|---|---|
-| `reopened_at` | timestamp | Fecha. |
-| `reopened_by_user_id` | uuid | Actor. |
-| `reason` | text | Obligatorio (D-30). |
-| `target_status` | `TicketStatus` | `PENDING` o `IN_PROGRESS`. |
-| `previous_closure_id` | uuid | Cierre desde el que se reabrió. |
+No existe una entidad ni un value object `TicketReopen`. Cada reapertura se registra como una fila inmutable de `TicketTimelineEntry` con `event_type = REOPENED`, conservando en `metadata` el motivo, el cierre previo y el estado destino. El estado actual del ticket se mantiene en `Ticket.status`.
 
 ### 5.12 `TicketTimelineEntry`
 
@@ -490,8 +488,9 @@ No se expone por `/audit-events` (D-39).
 | `value` | text | Valor. |
 | `updated_at` | timestamp | Fecha. |
 | `updated_by_user_id` | uuid | Actor. |
+| `version` | int | Concurrencia (ADR-011). |
 
-En la primera versión sólo se administra `TIMEZONE` (D-37).
+En la primera versión sólo se administra `TIMEZONE` (D-37). La clave persistida es `TIMEZONE`; el campo de API se denomina `timezone`.
 
 ## 6. Relaciones y cardinalidades
 
@@ -508,7 +507,10 @@ En la primera versión sólo se administra `TIMEZONE` (D-37).
 | `Ticket` → `TicketClosure` | 1:N | Cierres históricos. |
 | `Ticket` → `TicketClosure` (último) | 1:0..1 | `last_closure_id`. |
 | `TicketClosure` → `TicketReceipt` | 1:0..1 | Un comprobante por cierre. |
+| `TicketClosure` → `TicketTimelineEntry` | 1:0..N | Eventos asociados al cierre. |
 | `Ticket` → `TicketTimelineEntry` | 1:N | Historial. |
+| `User` → `TicketTimelineEntry` (actor) | 1:N | Actor del evento. |
+| `User` → `Ticket` (eliminador) | 1:0..N | Actor de eliminación lógica. |
 | `User` → `AuditEntry` | 1:N | Actor de auditoría. |
 | `User` → `SecurityEvent` | 1:N | Eventos de seguridad. |
 | `SystemSetting` → `User` | N:1 | Último editor. |
@@ -545,6 +547,7 @@ No existe relación directa `Direction` → `Ticket` (D-29).
 26. Los cambios de asignación registran `assigned_user_id_before` y `assigned_user_id_after` en `TicketTimelineEntry`.
 27. La secuencia temporal de `TicketTimelineEntry` permite relacionar cada cierre con el responsable vigente.
 28. `TicketTimelineEntry` es inmutable; no se edita ni se elimina.
+29. No existe una entidad ni un value object `TicketReopen`; cada reapertura es un `TicketTimelineEntry` inmutable y el estado actual está en `Ticket.status`.
 
 ## 8. Modelo de estados
 

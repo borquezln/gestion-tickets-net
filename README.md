@@ -2,7 +2,7 @@
 
 Reconstrucción del sistema de gestión de tickets y requerimientos de mantenimiento de **gestionDOA** (PHP puro + MySQL), ahora como **ASP.NET Core Web API (C#)** con un frontend **React** independiente.
 
-> **Estado:** Fase 0 y Fase 1 finalizadas. Fase 2 está en curso. La estructura backend ASP.NET Core y el esqueleto frontend (F2-I2) ya están implementados: la solución compila, la API arranca y el frontend ejecuta sus pruebas. La persistencia y la autenticación todavía no comenzaron. El repositorio conserva la documentación aprobada y el sistema legado como referencia.
+> **Estado:** Fase 0 y Fase 1 finalizadas. Fase 2 está en curso. La estructura backend ASP.NET Core y el esqueleto frontend (F2-I2) están implementados; la persistencia PostgreSQL, las entidades, la migración inicial y el seed (F2-I3) también. La solución compila, la API arranca y las pruebas de persistencia se ejecutan con Testcontainers. La autenticación todavía no comenzó. El repositorio conserva la documentación aprobada y el sistema legado como referencia.
 
 ## Índice
 
@@ -69,7 +69,7 @@ Toda tarea nace en **Pendiente**. La eliminación es lógica y conserva el estad
 
 - **Backend:** ASP.NET Core Web API con C#. Aplica autorización por rol en todos los endpoints, valida las reglas de negocio y expone el contrato JSON que consume el frontend.
 - **Frontend:** aplicación React independiente que consume la API; no forma parte del backend.
-- **Persistencia:** PostgreSQL. El esquema definitivo es trabajo futuro de Fase 2. El sistema legado utiliza MySQL/MariaDB.
+- **Persistencia:** PostgreSQL 18. La migración inicial, las entidades y el seed se implementaron en F2-I3. El sistema legado utiliza MySQL/MariaDB.
 - **Sistema legado:** PHP puro, sin framework ni API. Se conserva íntegramente en `/legacy` como referencia funcional y técnica; no forma parte del build ni se modifica.
 
 ## Estructura del repositorio
@@ -78,6 +78,7 @@ Toda tarea nace en **Pendiente**. La eliminación es lógica y conserva el estad
 gestion-tickets-net/
 ├── README.md                  # Este documento
 ├── .gitignore                 # Ignora bin/, obj/, secretos locales y artefactos
+├── docker-compose.yml         # PostgreSQL 18 de desarrollo
 ├── docs/
 │   ├── definitions/           # Definiciones de Fase 0, Fase 1 y Fase 2
 │   ├── specification/         # Fase 1: especificación funcional aprobada
@@ -93,6 +94,7 @@ gestion-tickets-net/
 │       ├── legacy-architecture.md
 │       └── open-questions.md
 ├── backend/                   # Solución ASP.NET Core
+│   ├── .config/dotnet-tools.json
 │   ├── GestionTickets.sln
 │   ├── global.json
 │   ├── Directory.Build.props
@@ -102,7 +104,8 @@ gestion-tickets-net/
 │   │   ├── GestionTickets.Domain/
 │   │   └── GestionTickets.Infrastructure/
 │   └── tests/
-│       └── GestionTickets.Api.Tests/
+│       ├── GestionTickets.Api.Tests/
+│       └── GestionTickets.Infrastructure.Tests/
 ├── legacy/                    # Sistema PHP original (sólo referencia, no modificar)
 └── frontend/                  # Esqueleto React + TypeScript + Vitest
     ├── .nvmrc
@@ -123,19 +126,39 @@ gestion-tickets-net/
 
 ### Backend: compilación y arranque
 
-Requisitos: .NET SDK 10.0.403 o un parche posterior de la misma banda (el `global.json` usa `latestPatch`).
+Requisitos: .NET SDK 10.0.403 o un parche posterior de la misma banda (el `global.json` usa `latestPatch`) y Docker para PostgreSQL 18.
 
 ```bash
 cd backend
+dotnet tool restore
 dotnet restore GestionTickets.sln
 dotnet build GestionTickets.sln
 dotnet test GestionTickets.sln
 dotnet run --project src/GestionTickets.Api --launch-profile https
 ```
 
+La base de desarrollo se levanta desde la raíz del repositorio:
+
+```bash
+docker compose up -d postgres
+```
+
 La API escucha en `https://localhost:5001`. Es un esqueleto de composición: todavía no expone endpoints de negocio. En desarrollo, el certificado debe confiarse con `dotnet dev-certs https --trust`.
 
-No hay conexión a PostgreSQL, entidades, migraciones, autenticación ni autorización en este estado. Esos temas pertenecen a incrementos posteriores de Fase 2.
+La cadena de conexión se configura fuera del repositorio. `AddInfrastructure` exige `ConnectionStrings:Default`; por ejemplo:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=gestion_tickets;Password=gestion_tickets" --project src/GestionTickets.Api
+```
+
+Para aplicar la migración inicial:
+
+```powershell
+$env:GESTION_TICKETS_CONNECTION = "Host=localhost;Port=5432;Database=gestion_tickets_dev;Username=gestion_tickets;Password=gestion_tickets"
+dotnet ef database update --project src/GestionTickets.Infrastructure --startup-project src/GestionTickets.Api
+```
+
+La autenticación, las sesiones y la autorización pertenecen a incrementos posteriores de Fase 2.
 
 ### Frontend: instalación y comandos
 
@@ -200,7 +223,7 @@ Resumen de las definiciones aprobadas que condicionan el diseño:
 | Trazabilidad | Historial de estados y auditoría de cambios como funcionalidad nueva. | Q-017 |
 | Comprobantes | Un archivo por tarea, validado por tipo/tamaño, con nombre identificable y servido por endpoint autenticado. | Q-019 |
 | Nota electrónica | Se persiste el identificador del documento gestionado en otro sistema. | Q-007 |
-| Direcciones | PK subrogada, código editable y único, y baja lógica para preservar históricos. | Q-018 |
+| Direcciones | PK subrogada, código editable y único entre activos, y baja lógica para preservar históricos. | Q-018 |
 | Estados | Las transiciones se validan en el dominio. | Q-008 |
 | Estadísticas | Completadas por fecha de solución e ingresadas por fecha de creación; incluyen eliminadas y canceladas. | Q-020 |
 | Fechas | `fechaProblema` es la fecha declarada y editable del problema; `fechaCreada` es la marca temporal del registro. | Q-023 |
@@ -221,7 +244,7 @@ Resumen de las definiciones aprobadas que condicionan el diseño:
 
 Fase 2 está en curso. Las decisiones arquitectónicas, el stack definitivo y el registro de decisiones técnicas están cerrados; persisten los riesgos operativos declarados, que no bloquean los pasos siguientes.
 
-F2-I2 (estructura de la solución ASP.NET Core, configuración y esqueleto frontend) está implementado: existen los cuatro proyectos backend, las referencias dirigidas al dominio, `global.json`, la configuración tipada de CORS, el arranque HTTPS y las pruebas de compilación/arranque. También existe el esqueleto frontend con Vite, React, TypeScript y Vitest + React Testing Library + jsdom + coverage V8 (PD-010). Quedan pendientes la persistencia con PostgreSQL y EF Core, las entidades y migraciones, la autenticación y las sesiones, la autorización y la seguridad, la integración del frontend con la API y el entorno de desarrollo completo.
+F2-I2 (estructura de la solución ASP.NET Core, configuración y esqueleto frontend) y F2-I3 (persistencia PostgreSQL, entidades, migración inicial y seed) están implementados: existen los cuatro proyectos backend, las referencias dirigidas al dominio, `global.json`, la configuración tipada de CORS, el arranque HTTPS, EF Core con PostgreSQL 18, la migración `InitialCreate`, el seed y las pruebas de persistencia con Testcontainers. También existe el esqueleto frontend con Vite, React, TypeScript y Vitest + React Testing Library + jsdom + coverage V8 (PD-010). Quedan pendientes la autenticación y las sesiones, la autorización y la seguridad, la integración del frontend con la API y el entorno de desarrollo completo.
 
 ---
 
