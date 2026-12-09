@@ -1,6 +1,6 @@
 # Decisiones, contradicciones y riesgos residuales
 
-> **Revisión 4.** Las decisiones D-01 a D-39 de `docs/specification-definitions.md` están aprobadas e incorporadas. Las aclaraciones de la Revisión 4 están incorporadas. No quedan decisiones P0/P1/P2 abiertas. Este documento conserva el registro de decisiones, las contradicciones resueltas y los riesgos residuales que no bloquean la especificación.
+> **Fase 1.** Las decisiones D-01 a D-39 de `docs/definitions/specification-definitions.md` están aprobadas e incorporadas. No quedan decisiones P0/P1/P2 abiertas. Este documento conserva el registro de decisiones, las contradicciones resueltas y los riesgos residuales que no bloquean la especificación.
 
 ## 1. Registro de decisiones D-01 a D-39
 
@@ -112,8 +112,8 @@
 - **Decisión:** Versión/ETag con `If-Match`; conflicto `409`; `Idempotency-Key` opcional para altas.
 - **Impacto:** API y concurrencia.
 
-### D-28 — Seed inicial
-- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. Las aclaraciones de la Revisión 4 exigen que se cree sin contraseña utilizable.
+### D-28 - Seed inicial
+- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. El seed genera una contraseña provisional conforme a PD-007; D-28 queda superado en este punto.
 - **Impacto:** Inicialización y seguridad.
 
 ### D-29 — Dirección del ticket
@@ -160,7 +160,7 @@
 - **Decisión:** La auditoría de negocio se separa de los logs de seguridad; login, logout, intentos fallidos, bloqueos y rate limiting no se exponen por `/audit-events`.
 - **Impacto:** `/audit-events` y `SecurityEvent`.
 
-## 2. Aclaraciones cerradas en la Revisión 4
+## 2. Aclaraciones cerradas en Fase 1
 
 | Tema | Tratamiento |
 |---|---|
@@ -169,8 +169,8 @@
 | Reapertura/restauración con asignación inválida | Exige reasignación o desasignación antes de completar la operación. |
 | Trazabilidad de eliminaciones/restauraciones | Se registran como eventos históricos en `TicketTimelineEntry`; los campos actuales de `Ticket` sólo reflejan la última operación. |
 | Historial vs auditoría | `P-TICKET_VIEW_HISTORY` y `P-AUDIT_VIEW` permanecen separados; `AGENT` accede a auditoría sólo de sus tickets asignados. |
-| Seed del `SUPERUSER` inicial | Se crea sin contraseña utilizable; debe establecer contraseña antes de operar. |
-| Activación inicial del `SUPERUSER` | Requiere token de un solo uso, vencimiento y entrega segura en Fase 2. |
+| Seed del `SUPERUSER` inicial | Se crea con contraseña provisional generada por el seed (PD-007); debe cambiarla en el primer login. |
+| Activación inicial del `SUPERUSER` | Requiere contraseña provisional de un solo uso, 12 caracteres, vencimiento de 72 horas y entrega segura en F2-I4 (PD-007). |
 
 ## 3. Contradicciones resueltas
 
@@ -220,7 +220,7 @@ No son decisiones abiertas; no bloquean la Fase 2.
 | Visibilidad de eliminados para `AGENT` | Bajo: listados. | D-03/D-35: el `AGENT` no recibe listado de eliminados en la primera versión. |
 | Reconstrucción del responsable histórico | Medio: depende de la completitud del historial. | Exige eventos de asignación con responsable anterior/posterior y creación con asignación inicial. |
 | Interacción de reasignación en reopen/restore | Bajo/medio: UX y validación. | Definir en Fase 2 el flujo exacto de reasignación o desasignación. |
-| Activación inicial del `SUPERUSER` | Medio: seguridad. | Implementar token de un solo uso, vencimiento y entrega segura en Fase 2. |
+| Activación inicial del `SUPERUSER` | Medio: seguridad. | Implementar contraseña provisional de un solo uso, 12 caracteres, vencimiento de 72 horas y entrega segura en F2-I4 (PD-007). |
 
 ## 5. Trazabilidad
 
@@ -238,4 +238,4 @@ No son decisiones abiertas; no bloquean la Fase 2.
 
 ## 6. Próximo paso
 
-La especificación queda lista para revisión y aprobación. No hay decisiones abiertas que impidan iniciar la Fase 2 cuando el usuario lo autorice.
+La especificación de Fase 1 queda finalizada. No hay decisiones abiertas que impidan iniciar la Fase 2.

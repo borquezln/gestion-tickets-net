@@ -1,6 +1,6 @@
 # Contratos funcionales de API
 
-> **Fase 1 — Revisión 4.** Contratos resource-oriented, sin código ni DTOs implementados.
+> **Fase 1 — Contratos funcionales de API.**
 > La entidad central es `Ticket`; el modelo y los campos están en inglés. La API usa `snake_case` para los campos de dominio.
 > Las decisiones D-01 a D-39 están incorporadas; no quedan operaciones pendientes.
 
@@ -82,16 +82,16 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 ### 2.5 Seguridad de transporte
 
 - HTTPS obligatorio.
-- Cookie de sesión `HttpOnly`, `Secure` y `SameSite` (D-07).
+- Cookie de sesión `HttpOnly`, `Secure` y `SameSite=Lax` (D-07).
 - No se usa token en `localStorage`.
 - CORS restringido al origen del frontend.
-- CSRF según el mecanismo de cookie/sesión que se defina en Fase 2.
+- CSRF: `X-CSRF-TOKEN` obligatorio en todas las operaciones inseguras (POST, PUT, PATCH, DELETE), incluso cuando `Origin` sea válido. `Origin` se valida contra la allowlist cuando está presente y no se confía en `Host`. El token se obtiene o rota mediante `GET /api/v1/auth/csrf` (PD-003, ADR-016).
 
 ## 3. Mapa de recursos
 
 | Recurso | Ruta base | Operaciones principales |
 |---|---|---|
-| Sesión | `/auth` | Login, logout, sesión actual. |
+| Sesión | `/auth` | Login, logout, sesión actual y token CSRF. |
 | Perfil propio | `/me` | Consultar, editar, cambiar contraseña. |
 | Usuarios | `/users` | Listar, crear, consultar, editar, baja, alta, membresías, contraseña, asignables. |
 | Roles | `/roles` | Listar y consultar; sólo lectura. |
@@ -106,6 +106,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 ## 4. Modelo común de errores
 
 ### 4.1 Estructura
+
+Este es el contrato canónico de errores (`ErrorResponse`). `security-design.md` §15 y el resto de la documentación lo referencian sin redefinir campos.
 
 | Campo | Tipo | Descripción |
 |---|---|---|
@@ -127,7 +129,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `204` | Operación sin contenido. |
 | `400` | Petición mal formada. |
 | `401` | No autenticado o sesión expirada. |
-| `403` | Autenticado pero sin permiso. |
+| `403` | Autenticado sin permiso o fallo de validación CSRF. |
 | `404` | Recurso inexistente o fuera de alcance. |
 | `409` | Conflicto de estado, duplicado, concurrencia o regla de negocio. |
 | `413` | Archivo o payload demasiado grande. |
@@ -135,6 +137,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `422` | Validación de datos. |
 | `429` | Demasiadas solicitudes. |
 | `500` | Error interno. |
+| `503` | Servicio o almacenamiento temporalmente no disponible. |
 
 ### 4.3 Códigos de dominio
 
@@ -142,7 +145,9 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 |---|---|
 | `AUTH_INVALID_CREDENTIALS` | Credenciales inválidas o usuario inactivo. |
 | `AUTH_SESSION_EXPIRED` | Sesión expirada. |
+| `AUTH_RATE_LIMITED` | Demasiados intentos de inicio de sesión. |
 | `AUTH_FORBIDDEN` | Sin permiso. |
+| `CSRF_VALIDATION_FAILED` | Validación CSRF fallida. |
 | `USER_DUPLICATE_LEGAJO` | Legajo duplicado. |
 | `USER_DUPLICATE_USERNAME` | Usuario duplicado. |
 | `USER_DUPLICATE_EMAIL` | Correo duplicado. |
@@ -156,6 +161,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `ROLE_MANAGEMENT_DISABLED` | Gestión dinámica de roles no disponible. |
 | `DIRECTION_CODE_DUPLICATE` | Código de dirección duplicado entre activos. |
 | `DIRECTION_IN_USE` | Dirección con áreas activas. |
+| `AREA_CODE_DUPLICATE` | Código de área duplicado (único global). |
 | `AREA_IN_USE` | Área con usuarios/tickets activos. |
 | `AREA_INACTIVE` | Área inactiva. |
 | `TICKET_INVALID_STATE` | Transición inválida para el estado actual. |
@@ -168,6 +174,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `TICKET_RECEIPT_REQUIRED` | Comprobante obligatorio. |
 | `TICKET_RECEIPT_INVALID_TYPE` | Tipo de comprobante no permitido. |
 | `TICKET_RECEIPT_TOO_LARGE` | Comprobante demasiado grande. |
+| `RECEIPT_STORAGE_INTEGRITY_FAILURE` | Existen metadatos del comprobante, pero falta el archivo físico o su checksum no coincide. |
 | `TICKET_VERSION_CONFLICT` | Versión desactualizada. |
 | `TICKET_NOT_EDITABLE` | Estado no permite edición. |
 | `TICKET_TYPE_INVALID` | Tipo distinto de `INCIDENT`/`TASK`. |
@@ -189,7 +196,10 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Entrada | `identifier` (usuario o correo, D-38), `password`. |
 | Salida | `user` (id, legajo, nombre, correo, `last_login_at`), `memberships` (área + rol), `permissions`, `expires_at`. |
 | Validaciones | Campos obligatorios; credenciales válidas; usuario `ACTIVE`; al menos una membresía activa. |
-| Errores | `401` (`AUTH_INVALID_CREDENTIALS`), `422`, `429`. |
+| CSRF | `X-CSRF-TOKEN` obligatorio con un token pre-sesión válido; si `Origin` está presente, además debe pertenecer a la allowlist. |
+| Sesiones | Un login exitoso crea una sesión nueva y no invalida las sesiones anteriores del mismo usuario. |
+| Rate limiting | Sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia los contadores por identificador y por IP. |
+| Errores | `401` (`AUTH_INVALID_CREDENTIALS`), `403` (`CSRF_VALIDATION_FAILED`), `422`, `429` (`AUTH_RATE_LIMITED`). |
 | Reglas | RN-011, RN-012, RN-015, RN-016, RN-019. |
 
 ### 5.2 `POST /api/v1/auth/logout`
@@ -200,7 +210,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Autorización | Autenticado. |
 | Entrada | Ninguna. |
 | Salida | `204`. |
-| Errores | `401` si la sesión ya no existe. |
+| CSRF | `X-CSRF-TOKEN` obligatorio con el token de la sesión. |
+| Errores | `401` si la sesión ya no existe; `403` (`CSRF_VALIDATION_FAILED`) si falta o no coincide el token. |
 
 ### 5.3 `GET /api/v1/auth/session`
 
@@ -211,6 +222,17 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Salida | Usuario, membresías, permisos, `expires_at`. |
 | Errores | `401`. |
 | Reglas | RN-011, RN-012. |
+
+### 5.4 `GET /api/v1/auth/csrf`
+
+| Aspecto | Definición |
+|---|---|
+| Propósito | Obtener el token CSRF pre-sesión o de sesión y rotarlo. |
+| Autorización | Pública; si hay sesión, emite el token de sesión. |
+| Entrada | Ninguna. |
+| Salida | `token` (string). |
+| Reglas | Antes del login emite un token pre-sesión de corta duración; después del login emite un token vinculado a la sesión. Tras un login exitoso, el cliente debe solicitar un token nuevo mediante este endpoint; el token pre-sesión deja de ser válido. El token se envía en `X-CSRF-TOKEN`. |
+| Errores | No aplica. |
 
 > No se define `POST /auth/refresh`: la sesión de servidor con cookie deslizante no lo requiere (D-07). Si en Fase 2 se adopta otro mecanismo, se documentará.
 
@@ -325,11 +347,11 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-USER_RESET_PASSWORD`, `S-GLOBAL`. |
-| Entrada | `new_password`, `confirm_password`. |
-| Validaciones | Coincidencia y política. |
-| Salida | `204`. |
-| Errores | `422`, `404`. |
-| Efectos | Invalida sesiones; audita. |
+| Entrada | Ninguna. |
+| Salida | `200` con la contraseña provisional generada y su fecha de vencimiento; la credencial se muestra una única vez. |
+| Validaciones | Usuario existente y elegible para blanqueo. |
+| Errores | `404`, `422`. |
+| Efectos | Genera una contraseña provisional de 12 caracteres (PD-007), la almacena hasheada, invalida las sesiones del usuario, registra auditoría y evento de seguridad. |
 
 ### 7.9 `GET /api/v1/users/assignable`
 
@@ -397,6 +419,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Salida | Dirección actualizada. |
 | Errores | `409`, `422`. |
 
+> **Discrepancia registrada:** `description` figura en este contrato pero no en `domain-model.md` §5.6. Queda pendiente de corrección controlada y no se resuelve por suposición.
+
 ### 9.5 `POST /api/v1/directions/{id}/deactivation`
 
 | Aspecto | Definición |
@@ -437,20 +461,22 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-AREA_MANAGE`, `S-GLOBAL`. |
-| Entrada | `name`, `description?`, `direction_id`. |
-| Validaciones | Dirección activa; nombre obligatorio. |
+| Entrada | `code`, `name`, `description?`, `direction_id`. |
+| Validaciones | `code` único global; dirección activa; nombre obligatorio. |
 | Salida | `201` + área. |
-| Errores | `422`, `403`. |
+| Errores | `422`, `403`, `409` (`AREA_CODE_DUPLICATE`). |
 
 ### 10.4 `PATCH /api/v1/areas/{id}`
 
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-AREA_MANAGE`, `S-GLOBAL`. |
-| Entrada | `name`, `description`, `direction_id` (parcial). |
-| Validaciones | Dirección activa; referencias. |
+| Entrada | `code`, `name`, `description`, `direction_id` (parcial). |
+| Validaciones | `code` único global; dirección activa; referencias. |
 | Salida | Área actualizada. |
-| Errores | `422`, `409`. |
+| Errores | `422`, `409` (`AREA_CODE_DUPLICATE`). |
+
+> **Discrepancia registrada:** `description` figura en este contrato pero no en `domain-model.md` §5.7. El campo aprobado para F2-I3 es `code`; la existencia de `description` queda pendiente de corrección controlada y no se resuelve por suposición.
 
 ### 10.5 `POST /api/v1/areas/{id}/deactivation`
 
@@ -615,7 +641,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Autorización | `P-RECEIPT_DOWNLOAD`; alcance sobre el ticket. |
 | Query | `closure_id?`; si se omite, se usa el último `TicketClosure` con comprobante. |
 | Salida | Archivo (`application/pdf`), `Content-Disposition: attachment`. |
-| Errores | `404` si no hay comprobante o archivo; `403`/`404` si no tiene alcance. |
+| Errores | `404` si el cierre solicitado no tiene comprobante asociado; `500` (`RECEIPT_STORAGE_INTEGRITY_FAILURE`) si existen metadatos `TicketReceipt` pero falta el archivo físico o su checksum no coincide; `503` si el almacenamiento está temporalmente indisponible; `403`/`404` si no tiene alcance. |
 | Reglas | RN-071 a RN-073. El comprobante pertenece al cierre; se conservan los históricos (D-30). No se audita la descarga (D-22). |
 
 ### 11.14 `GET /api/v1/tickets/{id}/history`
@@ -716,7 +742,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 
 | Caso de uso | Operación(es) |
 |---|---|
-| UC-AUT-01 | `POST /auth/login`. |
+| UC-AUT-01 | `GET /auth/csrf`, `POST /auth/login`. |
 | UC-AUT-02 | `POST /auth/logout`. |
 | UC-AUT-03 | `GET /auth/session`. |
 | UC-AUT-04 | `GET /me`. |
@@ -757,6 +783,9 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Operación | Permiso | Alcance |
 |---|---|---|
 | `POST /auth/login` | Público | — |
+| `GET /auth/csrf` | Público | — |
+| `POST /auth/logout` | Autenticado | — |
+| `GET /auth/session` | Autenticado | — |
 | `GET /me` | `P-PROFILE_VIEW` | `S-SELF` |
 | `PATCH /me` | `P-PROFILE_EDIT` | `S-SELF` |
 | `PUT /me/password` | `P-PROFILE_CHANGE_PASSWORD` | `S-SELF` |
@@ -806,5 +835,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | D-37 | Configuración | `/settings` sólo `timezone`. |
 | D-38 | Login/último acceso | `/auth/login`, `/me`, `last_login_at`. |
 | D-39 | Logs de seguridad | No expuestos en `/audit-events`; se registran en `SecurityEvent`. |
+
+Las decisiones de Fase 2 que completan este contrato son PD-001 (sesiones concurrentes), PD-003 (CSRF), PD-012 (rate limiting) y PD-015 (invalidación al cambiar la contraseña propia); sus resoluciones están en `docs/definitions/architecture-definitions.md`.
 
 > Cualquier cambio en estos contratos debe reflejarse en `use-cases.md`, `roles-and-permissions.md` y `open-decisions.md`.

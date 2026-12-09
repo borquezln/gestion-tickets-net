@@ -1,7 +1,7 @@
 # Especificación funcional consolidada
 
-> **Fase 1 — Revisión 4.** Incorpora `docs/specification-definitions.md` como fuente de mayor prioridad.
-> Estado: propuesta para revisión. No se inició la Fase 2 ni se escribió código.
+> **Fase 1 — Especificación funcional.**
+> Estado: Fase 1 finalizada. No se escribió código ni se crearon proyectos.
 >
 > **Regla transversal:** ninguna regla de negocio del legado es válida sin aprobación explícita. Las reglas heredadas se clasifican en aprobadas, pendientes, reemplazadas o descartadas. No se asumen por provenir del PHP original.
 
@@ -9,7 +9,7 @@
 
 1. [Control documental](#1-control-documental)
 2. [Propósito, fuentes y prioridad](#2-propósito-fuentes-y-prioridad)
-3. [Cambios principales de la revisión 4](#3-cambios-principales-de-la-revisión-4)
+3. [Cambios principales de Fase 1](#3-cambios-principales-de-fase-1)
 4. [Contexto funcional y terminología](#4-contexto-funcional-y-terminología)
 5. [Actores y roles aprobados](#5-actores-y-roles-aprobados)
 6. [Clasificación de funcionalidades](#6-clasificación-de-funcionalidades)
@@ -31,10 +31,9 @@
 | Campo | Valor |
 |---|---|
 | Fase | 1 — Especificación funcional y diseño del dominio |
-| Revisión | 4 |
-| Estado | Propuesta para revisión y aprobación |
-| Fuente de mayor prioridad | `docs/specification-definitions.md` (no modificado) |
-| Fuente funcional original | `docs/definitions.md` (no modificado) |
+| Estado | Fase 1 finalizada |
+| Fuente de mayor prioridad | `docs/definitions/specification-definitions.md` (no modificado) |
+| Fuente funcional original | `docs/definitions/analysis-definitions.md` (no modificado) |
 | Evidencia del legado | `docs/analysis/*` (sólo informa; no aprueba reglas) |
 | Alcance | Documentación; sin código, sin proyectos, sin dependencias, sin migraciones |
 | Sistema legado | Conservado íntegramente en `/legacy`; no modificado |
@@ -51,11 +50,9 @@ Esta especificación consolida el comportamiento del sistema de gestión de tick
 
 | Prioridad | Fuente | Uso |
 |---|---|---|
-| 1 | `docs/specification-definitions.md` | Decisiones aprobadas de Fase 1; prevalece ante diferencias. |
-| 2 | `docs/definitions.md` | Definiciones funcionales y de negocio originales. |
+| 1 | `docs/definitions/specification-definitions.md` | Decisiones aprobadas de Fase 1; prevalece ante diferencias. |
+| 2 | `docs/definitions/analysis-definitions.md` | Definiciones funcionales y de negocio originales. |
 | 3 | `docs/analysis/*` | Evidencia del legado. No aprueba reglas por sí sola. |
-
-> **Nota de árbol de trabajo:** `docs/definitions.md` se cita por su nombre funcional; en el árbol actual su contenido está archivado como `docs/analysis-definitions.md`. El cambio de nombre es preexistente y no fue realizado por esta revisión.
 
 Si una contradicción no puede resolverse con las dos primeras fuentes, se documenta como decisión pendiente y se solicita intervención del usuario. No se completa por suposición.
 
@@ -75,7 +72,7 @@ No incluye:
 - contratos definitivos de DTOs;
 - código C# o JavaScript.
 
-## 3. Cambios principales de la revisión 4
+## 3. Cambios principales de Fase 1
 
 1. **Entidad `Ticket` y tipos.** El requerimiento se llama `Ticket`. Existen dos tipos: `INCIDENT` (problema específico reportado por un área) y `TASK` (problema preexistente o mejora a realizar en un área).
 2. **Modelo en inglés.** Entidades, atributos, estados, roles, permisos y eventos usan nombres en inglés. Ejemplo: `fechaProblema` pasa a `problem_date`; `Tarea` pasa a `Ticket`.
@@ -138,7 +135,7 @@ La decisión D-29 precisa que la dirección del ticket se deriva siempre de `Are
 | **`CANCELLED`** | Estado cerrado sin ejecución. |
 | **`UserAreaMembership`** | Entidad intermedia usuario–área–rol. Un usuario puede tener varias; una por área, con un solo rol por área. |
 | **`Direction`** | Unidad organizacional que agrupa áreas. Tiene código, nombre, descripción y `is_active`. |
-| **`Area`** | Unidad organizacional dependiente de una dirección; ámbito operativo de usuarios y tickets. Tiene `direction_id` e `is_active`. |
+| **`Area`** | Unidad organizacional dependiente de una dirección; ámbito operativo de usuarios y tickets. Tiene `code` único global, `direction_id` e `is_active`. |
 | **Creador** | Usuario que registra el ticket. No es necesariamente el responsable ni quien ejecuta las transiciones. |
 | **Responsable** | Usuario actualmente accountable de ejecutar el ticket. Puede estar vacío. |
 | **Ejecutor de una transición** | Usuario que realiza una acción concreta (iniciar, completar, cancelar, reabrir, eliminar, restaurar). Se registra en historial y auditoría; puede diferir del responsable. |
@@ -150,6 +147,8 @@ La decisión D-29 precisa que la dirección del ticket se deriva siempre de `Are
 | **Historial de estados** | Secuencia inmutable de transiciones de estado de un ticket. |
 | **Auditoría de negocio** | Registro de cambios de negocio con actor, fecha y datos anteriores/nuevos. No incluye lecturas ni descargas. |
 | **Alcance (scope)** | Conjunto de datos sobre el que un usuario puede operar o consultar. Es distinto del permiso de acción. |
+
+> **Discrepancia registrada:** la definición de `Direction` menciona `descripción`, pero `domain-model.md` §5.6 no modela ese campo. Queda pendiente de corrección controlada; no se resuelve por suposición.
 
 ## 5. Actores y roles aprobados
 
@@ -342,8 +341,8 @@ Detalle en [`roles-and-permissions.md`](./roles-and-permissions.md).
 
 - Administración exclusiva del Administrador (Q-004).
 - Una `Direction` agrupa áreas; cada `Area` tiene `direction_id` (D-04).
-- Dirección con PK subrogada, código editable y único, y `is_active` (Q-018).
-- Área con `is_active`; no se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación (D-18).
+- Dirección con PK subrogada, código editable y único entre activos, y `is_active` (Q-018).
+- Área con `code` único global, editable con auditoría, e `is_active`; no se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación (D-18).
 - Código de dirección editable con auditoría; se puede reutilizar un código que no esté en uso activo (D-19).
 - Prohibición de borrado físico que rompa referencias históricas (D-18).
 - La dirección del ticket se deriva de `Area.direction_id`; no hay dirección afectada separada (D-29).
@@ -472,7 +471,7 @@ Sin prescribir implementación React, la interfaz debe:
 
 ## 8. Reglas aprobadas RN-001 a RN-118
 
-> Una regla es aprobada cuando deriva explícitamente de `docs/definitions.md` o de `docs/specification-definitions.md`. Las reglas aprobadas en la segunda ronda están en §9.
+> Una regla es aprobada cuando deriva explícitamente de `docs/definitions/specification-definitions.md`. Las reglas aprobadas en la segunda ronda están en §9.
 
 ### 8.1 Transversales
 
@@ -499,7 +498,7 @@ Sin prescribir implementación React, la interfaz debe:
 | RN-016 | El correo es obligatorio y debe ser interno de la organización. | D-16 |
 | RN-017 | El nombre de usuario y el correo son únicos. | Q-013 |
 | RN-018 | El legajo es inmutable y único; identifica funcionalmente al usuario. | D-15, D-20 |
-| RN-019 | La política de contraseñas es configurable; hay bloqueo temporal y rate limiting; MFA fuera de alcance. | D-23 |
+| RN-019 | La política de contraseñas es configurable; hay bloqueo temporal y rate limiting por identificador e IP; sólo los intentos fallidos incrementan los contadores y un login exitoso reinicia ambos; MFA fuera de alcance. | D-23, PD-012 |
 | RN-020 | El blanqueo de contraseña usa la nueva contraseña y valida su coincidencia en servidor. | Q-009 |
 | RN-021 | La autogestión del perfil localiza al usuario por su legajo, no por el texto ingresado en el login. | Q-006 |
 
@@ -528,10 +527,11 @@ Sin prescribir implementación React, la interfaz debe:
 |---|---|---|
 | RN-050 | Sólo el `SUPERUSER` administra áreas y direcciones. | Q-004 |
 | RN-051 | Una `Direction` agrupa áreas; cada `Area` tiene `direction_id`. | D-04 |
-| RN-052 | Una dirección tiene PK subrogada, código editable y único, y `is_active`. | Q-018 |
+| RN-052 | Una dirección tiene PK subrogada, código editable y único entre activos, y `is_active`. | Q-018, D-19 |
 | RN-053 | No se desactiva una dirección con áreas activas; no se desactiva un área con usuarios/tickets activos sin reasignación. | D-18 |
 | RN-054 | El código de dirección puede cambiarse con auditoría; se puede reutilizar un código que no esté en uso activo. | D-19 |
 | RN-055 | No se permite borrado físico que rompa referencias históricas. | Q-018, D-18 |
+| RN-056 | El código de área es único global y editable con auditoría. | Decisión F2-I3 |
 
 ### 8.5 Tickets
 
@@ -596,11 +596,11 @@ Sin prescribir implementación React, la interfaz debe:
 | RN-111 | `/settings` sólo expone `timezone` en la primera versión. | D-37 |
 | RN-112 | El login acepta usuario o correo; se registra `last_login_at`. | D-38 |
 | RN-113 | La auditoría de negocio se separa de los logs de seguridad; los eventos de seguridad no se exponen por `/audit-events`. | D-39 |
-| RN-114 | El seed crea un `SUPERUSER` inicial sin contraseña utilizable; la cuenta debe establecer contraseña mediante blanqueo/activación antes de operar. | D-28 |
-| RN-115 | El responsable histórico de un cierre se reconstruye desde `TicketTimelineEntry`; no se duplica en `TicketClosure`. | Revisión 4 |
-| RN-116 | La reapertura y la restauración no pueden conservar una asignación inválida; exigen reasignación o desasignación. | Revisión 4 |
-| RN-117 | La eliminación y la restauración se registran como eventos históricos; los campos actuales de `Ticket` sólo reflejan la última operación. | Revisión 4 |
-| RN-118 | `AGENT` puede consultar auditoría de sus tickets asignados; no accede a auditoría global ni de área. | Revisión 4 |
+| RN-114 | El seed crea un `SUPERUSER` inicial con contraseña provisional generada conforme a PD-007; la cuenta debe cambiarla en el primer login. | PD-007 |
+| RN-115 | El responsable histórico de un cierre se reconstruye desde `TicketTimelineEntry`; no se duplica en `TicketClosure`. | Fase 1 |
+| RN-116 | La reapertura y la restauración no pueden conservar una asignación inválida; exigen reasignación o desasignación. | Fase 1 |
+| RN-117 | La eliminación y la restauración se registran como eventos históricos; los campos actuales de `Ticket` sólo reflejan la última operación. | Fase 1 |
+| RN-118 | `AGENT` puede consultar auditoría de sus tickets asignados; no accede a auditoría global ni de área. | Fase 1 |
 
 ## 9. Reglas aprobadas en la segunda ronda PR-001 a PR-017
 
@@ -647,7 +647,7 @@ Estas reglas quedaron aprobadas por las decisiones D-29 a D-39 y se incorporan a
 | Q-015 | Asignación existe; funcionalidad nueva. | RN-040 a RN-043. | Resuelta por D-05. |
 | Q-016 | Eliminar desde cualquier estado; restaurar conservando estado previo. | RN-068, RN-069. | Resuelta por D-01. |
 | Q-017 | Historial de estados y auditoría. | RN-083 a RN-087. | Resuelta por D-22. |
-| Q-018 | Direcciones con PK subrogada, código editable único y `active`. | RN-052, RN-054, RN-055. | Resuelta por D-18/D-19. |
+| Q-018 | Direcciones con PK subrogada, código editable único entre activos y `active`. | RN-052, RN-054, RN-055. | Resuelta por D-18/D-19. |
 | Q-019 | Un archivo por ticket, local, validado, endpoint autenticado, nombre relevante. | RN-071 a RN-074. | Resuelta por D-11/D-25/D-30: un comprobante por cierre. |
 | Q-020 | Completados por solución; ingresados por creación; más estadísticas. | RN-090 a RN-098. | Resuelta por D-08. |
 | Q-021 | No se migran datos históricos. | RN-004. | Resuelta. |
@@ -661,7 +661,7 @@ Estas reglas quedaron aprobadas por las decisiones D-29 a D-39 y se incorporan a
 
 Leyenda:
 
-- **A** = aprobada explícitamente por `definitions.md` o `specification-definitions.md`.
+- **A** = aprobada explícitamente por `analysis-definitions.md` o `specification-definitions.md`.
 - **P** = pendiente; no aprobada; requiere decisión.
 - **R** = reemplazada por una decisión aprobada.
 - **D** = descartada por contradecir una decisión aprobada.
@@ -780,7 +780,7 @@ Salvo definición expresa en contrario, quedan fuera de esta fase y de la primer
 
 ## 14. Criterios de aceptación funcionales
 
-La Fase 1, revisión 4, se considera aceptada cuando:
+La Fase 1 se considera completa cuando:
 
 1. cada decisión D-01 a D-39 está trazada sin contradicciones;
 2. la entidad central es `Ticket` y existen `INCIDENT` y `TASK`;
@@ -807,4 +807,4 @@ La Fase 1, revisión 4, se considera aceptada cuando:
 
 ## 16. Decisiones
 
-El registro completo está en [`open-decisions.md`](./open-decisions.md). Las decisiones D-01 a D-39 están aprobadas e incorporadas. No quedan decisiones P0/P1/P2 abiertas; la Fase 2 puede iniciarse cuando esta revisión sea aprobada.
+El registro completo está en [`open-decisions.md`](./open-decisions.md). Las decisiones D-01 a D-39 están aprobadas e incorporadas. No quedan decisiones P0/P1/P2 abiertas; la Fase 2 puede iniciarse.
