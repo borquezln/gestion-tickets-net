@@ -2,6 +2,7 @@
 
 > **Fase 1 — Seguridad, sesiones y autorización.** Incorpora D-07, D-14, D-15, D-16, D-22, D-23, D-27, D-28, D-33, D-36, D-37, D-38 y D-39.
 > No se define implementación concreta de ASP.NET Core; se describen requisitos funcionales y de seguridad.
+> Las decisiones de Fase 2 PD-001, PD-003, PD-012 y PD-015 precisan los requisitos de sesión, CSRF y rate limiting; se reflejan en las secciones correspondientes.
 
 ## 1. Decisiones aplicables
 
@@ -24,7 +25,7 @@
 
 ### 2.1 Mecanismo aprobado
 
-- Cookie de sesión `HttpOnly`, `Secure` y `SameSite`.
+- Cookie de sesión `HttpOnly`, `Secure` y `SameSite=Lax`.
 - Sesión de servidor; el cliente no guarda tokens en `localStorage`.
 - Expiración deslizante de 60 minutos (D-07).
 - No hay expiración absoluta aprobada; no se implementa sin decisión.
@@ -36,19 +37,21 @@ El login acepta **usuario o correo** (D-38). Preferentemente, el `username` coin
 
 ### 2.3 Flujo
 
-1. El usuario envía identificador y contraseña.
-2. El backend busca al usuario por `username` o `email`, verifica el hash y el estado `ACTIVE`.
-3. Verifica que tenga al menos una membresía activa.
-4. Crea la sesión de servidor y emite cookie `HttpOnly`.
-5. Registra `last_login_at`.
-6. Devuelve identidad, membresías, roles y permisos efectivos.
-7. Cada operación autenticada renueva la marca de actividad.
+1. El cliente obtiene un token pre-sesión mediante `GET /auth/csrf` y lo envía en `X-CSRF-TOKEN`.
+2. El usuario envía identificador y contraseña.
+3. El backend busca al usuario por `username` o `email`, verifica el hash y el estado `ACTIVE`.
+4. Verifica que tenga al menos una membresía activa.
+5. Crea una sesión nueva y emite cookie `HttpOnly`; no invalida las sesiones anteriores del mismo usuario.
+6. Registra `last_login_at`.
+7. Devuelve identidad, membresías, roles y permisos efectivos.
+8. El cliente obtiene el token de sesión mediante `GET /auth/csrf`; el token pre-sesión deja de ser válido.
+9. Cada request autenticado actualiza `last_activity_at` y `expires_at`.
 
 ### 2.4 Errores
 
 - Credenciales inválidas y usuario inactivo comparten el mismo mensaje genérico.
 - `401` para no autenticado o sesión expirada.
-- `403` para autenticado sin permiso.
+- `403` para autenticado sin permiso o para fallo de validación CSRF (`CSRF_VALIDATION_FAILED`).
 - `429` para rate limiting.
 
 ## 3. Sesiones
@@ -60,10 +63,10 @@ El login acepta **usuario o correo** (D-38). Preferentemente, el `username` coin
 | `user_id` | Identidad estable. |
 | `session_id` | Identificador de sesión. |
 | `issued_at` | Inicio. |
-| `last_activity_at` | Expiración deslizante. |
+| `last_activity_at` | Se actualiza en cada request autenticado. |
 | `expires_at` | 60 minutos desde la última actividad. |
 | `membership_version` | Detección de cambios de rol/área. |
-| `csrf_token` | Protección CSRF si el mecanismo lo requiere. |
+| `csrf_token` | Token CSRF de sesión derivado del `session_id`; no se almacena como columna. |
 
 No se guarda el hash ni datos sensibles en la cookie.
 
@@ -78,6 +81,8 @@ La sesión se invalida cuando:
 5. el usuario se reactiva (se exige nuevo blanqueo);
 6. el usuario cierra sesión;
 7. expira por inactividad.
+
+Un login exitoso no invalida las sesiones anteriores del mismo usuario; pueden coexistir varias sesiones. El cambio de contraseña propia (PD-015) invalida las demás y conserva la actual.
 
 ### 3.3 Revalidación
 
@@ -121,7 +126,7 @@ La política exacta se define en Fase 2; no se inventan valores.
 - Se valida la contraseña actual como control técnico de seguridad en Fase 2.
 - Valida política y confirmación.
 - Audita el cambio.
-- La invalidación de otras sesiones no está aprobada; se mantiene como riesgo residual.
+- Al cambiar la contraseña propia se invalidan todas las demás sesiones del usuario, manteniendo solo la actual (PD-015).
 
 ### 4.5 Reactivación
 
@@ -129,12 +134,11 @@ Al reactivar un usuario se exige nuevo blanqueo de contraseña (D-07). No se reu
 
 ## 4.6 Seed del `SUPERUSER` inicial
 
-- El seed crea roles, permisos y un `SUPERUSER` inicial para el desarrollador (D-28).
-- El usuario inicial se crea con `password_hash` nulo y `password_set_at` nulo; no tiene contraseña utilizable.
-- No se genera contraseña fija, predeterminada ni credencial de ejemplo utilizable.
-- La autenticación rechaza el login mientras `password_set_at` sea nulo y deriva al procedimiento de blanqueo/activación.
-- La cuenta no queda habilitada para operar normalmente hasta establecer una contraseña válida.
-- El mecanismo debe impedir que el seed genere credenciales inseguras en producción.
+- El seed crea roles, permisos y un `SUPERUSER` inicial para el desarrollador. D-28 queda superado en este punto por PD-007.
+- El seed genera una contraseña provisional criptográficamente aleatoria de 12 caracteres, almacena únicamente su hash y marca la cuenta como obligada a cambiarla.
+- La contraseña provisional vence a las 72 horas y es de un solo uso. La credencial en texto plano se entrega una única vez por la salida de consola en un arranque interactivo/de bootstrap, sin persistirla en archivos, logs con retención, salida de CI ni mecanismos de logging habituales.
+- La ejecución repetida del seed es idempotente: no regenera la contraseña, no invalida la credencial entregada ni reinicia su vencimiento.
+- La cuenta solo puede operar normalmente tras cambiar la contraseña provisional.
 
 ### 4.7 Requisito técnico de activación inicial del `SUPERUSER`
 
@@ -152,15 +156,15 @@ No se introducen contraseñas fijas ni credenciales de ejemplo utilizables.
 
 ### 5.1 Bloqueo temporal
 
-- Tras intentos fallidos repetidos, bloqueo temporal configurable.
-- El contador y la duración se definen en Fase 2.
+- Tras 3 intentos fallidos por identificador, bloqueo temporal de 15 minutos (PD-012).
+- Sólo los intentos fallidos incrementan el contador; un login exitoso lo reinicia.
 - El bloqueo no revela si el usuario existe.
 
 ### 5.2 Rate limiting
 
-- Límite por IP y por identificador.
-- Respuesta `429`.
-- Configuración exacta en Fase 2.
+- Límite por IP y por identificador: 5 intentos fallidos por IP en 15 minutos; 3 por identificador (PD-012).
+- Sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia ambos.
+- Respuesta `429` con `Retry-After`; los incrementos son atómicos y compartidos entre instancias (PostgreSQL).
 
 ### 5.3 MFA
 
@@ -248,9 +252,12 @@ Login, logout, intentos fallidos, bloqueos, rate limiting e invalidaciones de se
 ## 11. Transporte y CSRF
 
 - HTTPS obligatorio.
-- Cookie `Secure`, `HttpOnly`, `SameSite`.
+- Cookie `Secure`, `HttpOnly`, `SameSite=Lax`.
 - CORS restringido al origen del frontend.
-- Protección CSRF: se requiere; el mecanismo exacto (token anti-CSRF, `SameSite`) se define en Fase 2.
+- `X-CSRF-TOKEN` obligatorio en todas las operaciones inseguras, incluso cuando `Origin` es válido. `Origin` se valida contra la allowlist cuando está presente; no se confía en `Host`.
+- Si `Origin` no está presente, se rechaza salvo el login con token pre-sesión válido.
+- El token se obtiene o rota mediante `GET /auth/csrf`: token pre-sesión para el login y token de sesión después. Tras un login exitoso, el cliente debe solicitar el token nuevo.
+- Fallo de validación: `403` (`CSRF_VALIDATION_FAILED`).
 - No se aceptan credenciales en query string.
 
 ## 12. Riesgos residuales
@@ -260,9 +267,9 @@ Login, logout, intentos fallidos, bloqueos, rate limiting e invalidaciones de se
 | Sin expiración absoluta | Medio: sesión prolongada con actividad. | Evaluar en Fase 2; no inventar. |
 | Logs de seguridad sin política de retención | Medio: operación y auditoría. | Definir política operativa en Fase 2. |
 | Correo interno sin lista de dominios | Medio: validación. | Definir dominios en Fase 2. |
-| CSRF sin mecanismo definido | Alto: seguridad. | Definir en Fase 2. |
+| CSRF | Resuelto | PD-003/ADR-016: token obligatorio en operaciones inseguras y rotación vía `GET /auth/csrf`. |
 | Política de contraseñas sin valores | Medio: seguridad. | Configurar en Fase 2. |
-| Invalidación de otras sesiones al cambiar contraseña | Bajo/medio: seguridad. | Definir en Fase 2; no está aprobada. |
+| Invalidación de otras sesiones al cambiar contraseña | Resuelto | PD-015: se invalidan las demás sesiones. |
 
 ## 13. Decisiones incorporadas
 
@@ -291,3 +298,7 @@ No quedan decisiones pendientes que afecten seguridad. D-33, D-36, D-37, D-38 y 
 | Q-012 | §3.1. |
 | Q-013 | §7. |
 | Q-026 | §8. |
+| PD-001 | §2.1, §3.1, §3.2. |
+| PD-003 | §2.3, §11. |
+| PD-012 | §5.1, §5.2. |
+| PD-015 | §3.2, §4.4. |

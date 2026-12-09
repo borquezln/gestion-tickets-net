@@ -80,7 +80,7 @@ Alternativa local: instalar PostgreSQL 18 (PD-011). No se valida la migración c
 ## 5. EF Core y migraciones
 
 - Paquetes NuGet en `Infrastructure` y `Api`.  
-- Migraciones versionadas en `Infrastructure/Persistence/Migrations/`; `InitialCreate` es la migración inicial de F2-I3.  
+- Migraciones versionadas en `Infrastructure/Persistence/Migrations/`; `InitialCreate` es la migración inicial de F2-I3, `AddSessionAndDataProtectionPersistence` la de F2-I4.1, `AddPasswordPolicyAndEmailDomainSettings` la de F2-I4.2 y `AddLoginAttempts` la de F2-I4.4.  
 - Desarrollo: `dotnet ef database update` contra PostgreSQL 18.  
 - Producción: pipeline controlado (decisión operativa).  
 - No editar migraciones ya aplicadas; los ajustes posteriores se agregan con una migración nueva.  
@@ -117,7 +117,7 @@ Configuración de workspace versionada sin secretos. Depuración backend mediant
 
 ## 8. Configuración local
 
-- Backend: `appsettings.json` (no sensibles) + `appsettings.Development.json` + User Secrets.  
+- Backend: `appsettings.json` (no sensibles) + `appsettings.Development.json` + User Secrets. `Bootstrap:Superuser` (default `false`) es opt-in para una ejecución controlada e interactiva; el bootstrap no se ejecuta en arranques normales ni en CI. La credencial se entrega solo por consola interactiva, nunca mediante `ILogger` ni sinks persistentes.  
 - Frontend: `.env.development` y `.env.example` (sin secretos, URL base de API) se incorporan con el cliente HTTP; en F2-I2 todavía no existen.
 - Variables de entorno en producción.  
 - No se versionan secretos.
@@ -170,8 +170,9 @@ Frontend (F2-I2): el cliente HTTP y los archivos `.env.development`/`.env.exampl
 ### 10.1 Backend
 
 - Framework: xUnit.  
-- `backend/tests/GestionTickets.Api.Tests/`: pruebas de arranque y configuración con `WebApplicationFactory<Program>`.  
-- `backend/tests/GestionTickets.Infrastructure.Tests/`: pruebas de persistencia con Testcontainers PostgreSQL 18. Aplican `InitialCreate` y validan seed, índices, restricciones, numeración de tickets y modelo.
+- `backend/tests/GestionTickets.Api.Tests/`: pruebas de arranque, configuración CORS y opciones de autenticación por cookie con `WebApplicationFactory<Program>`.  
+- `backend/tests/GestionTickets.Infrastructure.Tests/`: pruebas de persistencia con Testcontainers PostgreSQL 18. Aplican las migraciones y validan seed, índices, restricciones, numeración de tickets, modelo, store de sesiones, revalidación de sesión, persistencia de claves Data Protection, configuración de política/dominios e idempotencia del bootstrap del SUPERUSER.
+- `backend/tests/GestionTickets.Application.Tests/`: pruebas unitarias de política de contraseñas, validación de dominios, derivación de username, contraseña provisional y hash PBKDF2.
 - Unitarias de dominio (invariantes, máquina de estados, elegibilidad) se agregan con los casos de uso.
 - Aplicación con repositorios en memoria/mocks.
 - Integración con autenticación en F2-I4.

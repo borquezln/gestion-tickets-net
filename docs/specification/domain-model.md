@@ -295,6 +295,8 @@ erDiagram
 | `last_name` | string | Apellido; editable por el usuario (D-33). |
 | `password_hash` | string? | Hash; nunca texto plano. Puede ser nulo para el `SUPERUSER` inicial creado por seed. |
 | `password_set_at` | timestamp? | Fecha en que se estableció la contraseña actual. Nulo mientras no exista una contraseña utilizable. |
+| `password_must_change` | boolean | Indica que la contraseña actual es provisional y debe cambiarse (PD-007). |
+| `provisional_password_expires_at` | timestamp? | Vencimiento de la contraseña provisional (72 h por defecto, PD-007). Nulo para contraseñas definitivas. |
 | `status` | `UserStatus` | `ACTIVE`/`INACTIVE`. |
 | `deactivated_at` | timestamp? | Baja lógica. |
 | `deactivation_reason` | text? | Motivo de baja. |
@@ -307,7 +309,7 @@ erDiagram
 
 El usuario no edita su `username`, `legajo`, rol ni áreas en autogestión (D-33). La edición de `username` por el `SUPERUSER` queda como riesgo residual de Fase 2.
 
-El seed crea el `SUPERUSER` inicial con `password_hash` nulo y `password_set_at` nulo. No se genera contraseña utilizable ni credencial predeterminada; la cuenta queda obligada a establecer contraseña mediante blanqueo/activación antes de iniciar sesión.
+El seed crea el `SUPERUSER` inicial con una contraseña provisional generada conforme a PD-007: `password_hash` y `password_set_at` corresponden a la provisional, y la cuenta queda obligada a cambiarla en el primer login. D-28 queda superado en este punto.
 
 ### 5.2 `UserAreaMembership`
 

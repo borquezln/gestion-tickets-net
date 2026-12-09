@@ -25,6 +25,12 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.LastName).HasColumnName("last_name").HasColumnType("text").IsRequired();
         builder.Property(user => user.PasswordHash).HasColumnName("password_hash").HasColumnType("text");
         builder.Property(user => user.PasswordSetAt).HasColumnName("password_set_at").HasColumnType("timestamptz");
+        builder.Property(user => user.PasswordMustChange)
+            .HasColumnName("password_must_change")
+            .HasColumnType("boolean");
+        builder.Property(user => user.ProvisionalPasswordExpiresAt)
+            .HasColumnName("provisional_password_expires_at")
+            .HasColumnType("timestamptz");
         builder.Property(user => user.Status)
             .HasColumnName("status")
             .HasConversion<string>()

@@ -2,5 +2,7 @@ namespace GestionTickets.Domain.Enums;
 
 public enum SettingKey
 {
-    TIMEZONE
+    TIMEZONE,
+    PASSWORD_POLICY,
+    EMAIL_DOMAINS
 }

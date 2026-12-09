@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace GestionTickets.Api.Tests;
 
@@ -20,6 +22,11 @@ public sealed class ApiStartupTests : IClassFixture<ApiWebApplicationFactory>
         var response = await client.GetAsync("/api/v1/does-not-exist");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("about:blank", body.GetProperty("type").GetString());
+        Assert.Equal(404, body.GetProperty("status").GetInt32());
+        Assert.Equal("NOT_FOUND", body.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlation_id").GetString()));
     }
 
     [Fact]

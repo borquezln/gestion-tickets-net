@@ -12,7 +12,7 @@ La documentación funcional de Fase 1 está finalizada y se usa como fuente func
 
 ## 2. Requisitos aprobados (resumen)
 
-D-07, D-14, D-15, D-16, D-22, D-23, D-27, D-33, D-36, D-37, D-38, D-39 (ver `architecture-decisions.md` ADR-004/005/010/011).
+D-07, D-14, D-15, D-16, D-22, D-23, D-27, D-33, D-36, D-37, D-38, D-39 (ver `architecture-decisions.md` ADR-004/005/010/011). Se incorporan PD-001, PD-003, PD-012 y PD-015 en §4, §7 y §10.
 
 ## 3. Autenticación
 
@@ -26,17 +26,17 @@ Login por usuario o correo (`identifier`), sin revelar existencia.
 
 ### 3.3 Flujo [A]
 
-Buscar por `username`/`email`, verificar hash y estado `ACTIVE`, verificar membresía activa, crear sesión, emitir cookie, registrar `last_login_at`, devolver identidad/permisos.
+Buscar por `username`/`email`, verificar hash y estado `ACTIVE`, verificar membresía activa, crear una sesión nueva sin invalidar las anteriores, emitir cookie, registrar `last_login_at`, devolver identidad/permisos. El login exige un token pre-sesión; tras el éxito, el cliente obtiene el token de sesión mediante `GET /api/v1/auth/csrf`.
 
 ## 4. Sesiones de servidor
 
 ### 4.1 Contenido [A]
 
-`user_id`, `session_id`, `issued_at`, `last_activity_at`, `expires_at`, `membership_version`, `csrf_token`. Sin hash ni datos sensibles en la cookie.
+`user_id`, `session_id`, `issued_at`, `last_activity_at`, `expires_at`, `membership_version`; token CSRF derivado del `session_id` (sin columna). Sin hash ni datos sensibles en la cookie.
 
 ### 4.2 Invalidación [A]
 
-Baja, cambio de rol/área, blanqueo, reactivación, logout, expiración por inactividad.
+Baja, cambio de rol/área, blanqueo, reactivación, logout, expiración por inactividad. Un login exitoso no invalida las sesiones anteriores del mismo usuario; pueden coexistir varias sesiones. El cambio de contraseña propia (PD-015) revoca las demás y conserva la sesión actual.
 
 ### 4.3 Revalidación [A]
 
@@ -44,10 +44,13 @@ Sesión existente/no expirada, usuario `ACTIVE`, membresía activa, rol/área si
 
 ### 4.4 Estrategia aprobada [A] (ADR-018, PD-001)
 
+Nota de precedencia: PD-001 resuelve únicamente el **almacenamiento** de sesiones en PostgreSQL. La **duración** de la sesión sigue gobernada por D-07: 60 minutos deslizantes, sin expiración absoluta ni refresh tokens aprobados. PD-001 no modifica ni reemplaza la duración establecida por D-07.
+
 - Usar autenticación por cookies de ASP.NET Core con un `ITicketStore` de servidor persistido en PostgreSQL.  
 - La cookie del navegador contiene únicamente el identificador/referencia de la sesión; la fuente de verdad es el almacén servidor.  
-- Tabla `user_sessions` (o equivalente) con: `session_id`, `user_id`, `issued_at`, `last_activity_at`, `expires_at`, `membership_version`, `csrf_token`, `is_revoked`, ticket cifrado.  
-- Expiración deslizante de 60 minutos: en cada solicitud autenticada, si hay actividad, actualizar `last_activity_at` y `expires_at` en el almacén y la expiración de la cookie.  
+- Tabla `user_sessions` (o equivalente) con: `session_id`, `user_id`, `issued_at`, `last_activity_at`, `expires_at`, `membership_version`, `is_revoked`, ticket cifrado. El token CSRF es stateless y se deriva del `session_id` mediante HMAC con Data Protection (PD-003/ADR-016); no tiene columna propia.  
+- Expiración deslizante de 60 minutos: en cada solicitud autenticada, incluidas las lecturas, actualizar `last_activity_at` y `expires_at` en el almacén y la expiración de la cookie.  
+- Cada login crea una fila nueva en `user_sessions`; no se revocan las sesiones anteriores por un login exitoso.  
 - Revocación inmediata: marcar `is_revoked` o eliminar la sesión; la validación en cada solicitud rechaza sesiones inexistentes, expiradas o revocadas.  
 - Invalidación por baja, cambio de rol/área y blanqueo: revocar sesiones del usuario (o comparar `membership_version`).  
 - Logout: eliminar/revocar la sesión y limpiar la cookie.  
@@ -87,7 +90,7 @@ Hash seguro, sin texto plano y sin registro en logs; política configurable (D-2
 
 El seed crea una `Direction` y un `Area` mínimas, junto con una `UserAreaMembership` activa para la cuenta bootstrap `superuser@organizacion`. La cuenta conserva una membresía activa durante su ciclo de vida; no se adopta una excepción de membresía para `SUPERUSER`.
 
-El seed no genera ni persiste una contraseña utilizable: `password_hash` y `password_set_at` quedan nulos. La activación con contraseña provisional aleatoria, de un solo uso y válida durante 72 horas corresponde a F2-I4 (PD-007). Hasta completar la activación, la cuenta no puede iniciar sesión ni acceder a ninguna función.
+El seed genera una contraseña provisional criptográficamente aleatoria de 12 caracteres para `superuser@organizacion`, almacena únicamente su hash y marca la cuenta como obligada a cambiarla (PD-007). La contraseña provisional vence a las 72 horas y es de un solo uso. La credencial en texto plano se entrega una única vez por la salida de consola en un arranque interactivo/de bootstrap, sin persistirla en archivos, logs con retención, salida de CI ni mecanismos de logging habituales. No debe registrarse mediante loggers estándar ni capturarse en artefactos de CI. La ejecución repetida del seed es idempotente: no regenera la contraseña, no invalida la credencial entregada ni reinicia su vencimiento. Hasta completar el cambio, la cuenta solo puede iniciar sesión para cambiar la contraseña. D-28 queda superado en este punto por PD-007.
 
 ## 7. Fuerza bruta
 
@@ -97,7 +100,7 @@ Bloqueo temporal, rate limiting por IP/identificador, `429`, sin revelar existen
 
 ### 7.2 Propuesta [P]
 
-Middleware `AddRateLimiter`, contador de intentos por identificador, bloqueo temporal configurable, registro en `SecurityEvent`.
+Los contadores de intentos fallidos deben almacenarse en un medio compartido entre instancias para evitar que el despliegue multi-instancia eluda los límites. Se utilizará PostgreSQL (medio ya aprobado por PD-001) mediante una tabla de contadores de autenticación por identificador e IP, con ventana fija de 15 minutos. Sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia ambos contadores, el del identificador y el de la IP. Los incrementos deben ser atómicos en PostgreSQL. El bloqueo temporal y la respuesta `429` con `Retry-After` se calculan a partir de esa tabla. Los umbrales permanecen fijos en código (3 por identificador, 5 por IP), conforme a PD-012. El registro en `SecurityEvent` se realiza junto con cada bloqueo o rate limiting.
 
 ## 8. Autorización y alcance
 
@@ -108,6 +111,8 @@ Cuatro roles fijos, catálogo fijo, `SUPERUSER` global, multi-área, permisos de
 ### 8.2 Propuesta [P]
 
 Políticas de ASP.NET Core con handlers por permiso; `ICurrentUserContext` con membresías/permisos/alcance; atributos/filtros de endpoint; verificación de alcance en aplicación.
+
+En F2-I4, las operaciones administrativas de contraseña se protegen por autenticación y verificación mínima de membresía SUPERUSER activa. La autorización general por permisos y alcance (`P-USER_RESET_PASSWORD`, `S-GLOBAL`) se implementa en F2-I5.
 
 ### 8.3 Deny-by-default técnico [A] (ADR-015, PD-020)
 
@@ -132,15 +137,17 @@ Estrategia única:
 - `SameSite=Lax`.  
 - Cookie `Secure` y host-only.  
 - Para métodos que modifican estado (POST, PUT, PATCH, DELETE):  
-  - Validar header `Origin` contra lista blanca de orígenes frontend. Si `Origin` está presente y no coincide, rechazar (`403 CSRF_VALIDATION_FAILED`).  
-  - Si `Origin` no está presente, no se infiere confianza a partir de `Host`. La solicitud se rechaza (`403 CSRF_VALIDATION_FAILED`), salvo que incluya un token anti-CSRF válido emitido por la aplicación para una sesión anónima/pre-sesión (ver protección de login). En la práctica, el frontend siempre envía `Origin` en solicitudes cross-origin; si falta, se rechaza.  
-  - Validar token anti-CSRF en header `X-CSRF-TOKEN` contra el token de sesión.  
+  - `X-CSRF-TOKEN` es obligatorio en todas las operaciones inseguras, incluso cuando `Origin` es válido.  
+  - Si `Origin` está presente, validarlo contra la lista blanca de orígenes frontend; si no coincide, rechazar (`403 CSRF_VALIDATION_FAILED`).  
+  - Si `Origin` no está presente, no se infiere confianza a partir de `Host`. La solicitud se rechaza (`403 CSRF_VALIDATION_FAILED`), salvo el login con un token pre-sesión válido, que es la única excepción prevista.  
+  - Validar el token anti-CSRF contra el token de sesión; en el login, contra el token pre-sesión.  
 - `Referer` no es el control principal; puede registrarse para diagnóstico.  
 - Token CSRF:  
-  - Se obtiene mediante `GET /api/v1/auth/csrf`. Antes de autenticarse, el endpoint opera en modo anónimo y emite un token pre-sesión de corta duración; tras autenticarse, el token se vincula a la sesión.  
+  - Se obtiene mediante `GET /api/v1/auth/csrf`. Antes de autenticarse, el endpoint opera en modo anónimo y emite un token pre-sesión de corta duración; tras autenticarse, emite un token vinculado a la sesión.  
+  - Después de un login exitoso, el cliente debe solicitar un token nuevo mediante `GET /api/v1/auth/csrf`; el token pre-sesión deja de ser válido.  
   - Se almacena en memoria en el frontend (no en `localStorage`).  
   - Se envía en `X-CSRF-TOKEN` en operaciones inseguras.  
-- Protección del login contra login-CSRF: el endpoint de login es público, pero exige `Content-Type: application/json` (lo que dispara preflight de CORS) y valida `Origin` si está presente; si `Origin` falta, exige un token pre-sesión válido. Tras autenticación exitosa, el token se rota a uno vinculado a la sesión. Las publicaciones simples de formulario cross-site se rechazan por ausencia de `Origin` válido o de token pre-sesión.  
+- Protección del login contra login-CSRF: el endpoint de login es público, pero exige `Content-Type: application/json` (lo que dispara preflight de CORS), valida `Origin` si está presente y exige un token pre-sesión válido en `X-CSRF-TOKEN`. Las publicaciones simples de formulario cross-site se rechazan por ausencia de token y, cuando corresponda, por `Origin` inválido.  
 - Cargas multipart: mismo token en header `X-CSRF-TOKEN`.  
 - Respuesta ante fallo: `403` con código `CSRF_VALIDATION_FAILED`.  
 - CORS restringido y `AllowCredentials=true`.
@@ -180,11 +187,26 @@ Auditoría de negocio (cambios) sin lecturas/descargas; logs de seguridad en `Se
 
 ### 14.2 Propuesta [P]
 
+Los eventos de seguridad y la auditoría se definen e implementan junto con cada operación que los origina, dentro del incremento correspondiente; I4.8 no posterga auditorías pendientes.
+
 `IAuditService` y `ISecurityEventService` separados; auditoría en la misma transacción de negocio cuando sea posible; logs de seguridad asíncronos si es necesario.
 
 ## 15. Errores de autenticación/autorización
 
-Mensajes genéricos, `401`/`403`/`429`, formato único con `code`, `correlation_id`, `timestamp`, sin stack traces en producción. La preferencia `404` vs `403` por endpoint se rige por visibilidad legítima (PD-020; ver `docs/definitions/architecture-definitions.md`).
+Mensajes genéricos, `401`/`403`/`429`, sin stack traces en producción. El contrato canónico de errores (`ErrorResponse`) es `api-contracts.md` §4.1. Esta sección lo referencia y reproduce la estructura para comodidad; no define campos ni códigos alternativos:
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `type` | string | URI o identificador del tipo de error. |
+| `title` | string | Descripción breve. |
+| `status` | int | Código HTTP. |
+| `detail` | string | Detalle legible. |
+| `code` | string | Código estable de dominio. |
+| `errors` | object? | Errores por campo (`field: [messages]`). |
+| `correlation_id` | string | Identificador para soporte/auditoría. |
+| `timestamp` | string | Fecha ISO 8601. |
+
+La preferencia `404` vs `403` por endpoint se rige por visibilidad legítima (PD-020; ver `docs/definitions/architecture-definitions.md`).
 
 La matriz se aplica después de validar el formato de la solicitud y antes de las reglas de negocio. Los errores de estado, versión, duplicidad o validación conservan los códigos definidos en `api-contracts.md` —por ejemplo, `409` para una transición de ticket no permitida o una versión desactualizada— y no se sustituyen por `403`.
 
@@ -234,4 +256,4 @@ Ver `pending-decisions.md`. Riesgos vigentes: sin expiración absoluta, MFA fuer
 
 ## 18. Trazabilidad
 
-D-07→§3/§4/§5; D-14→zona horaria; D-15→legajo; D-16→correo; D-22→§14; D-23→§6/§7; D-27→§12; D-33→§8; D-36→§8; D-37→configuración; D-38→§3.2; D-39→§14; Q-001→§4.2; Q-002→§8; Q-012→§4.1; Q-013→§6; Q-019→§16; Q-026→zona horaria.
+D-07→§3/§4/§5; D-14→zona horaria; D-15→legajo; D-16→correo; D-22→§14; D-23→§6/§7; D-27→§12; D-33→§8; D-36→§8; D-37→configuración; D-38→§3.2; D-39→§14; Q-001→§4.2; Q-002→§8; Q-012→§4.1; Q-013→§6; Q-019→§16; Q-026→zona horaria. PD-001→§4; PD-003→§10; PD-012→§7; PD-015→§4.2.

@@ -10,9 +10,9 @@
 
 | ID | Definición | Responder antes de | Resolución (una línea) |
 |---|---|---|---|
-| PD-001 | Almacén de sesiones | F2-I1 | PostgreSQL: tabla `user_sessions` detrás de `ITicketStore` (ADR-018). |
+| PD-001 | Almacén de sesiones | F2-I1 | PostgreSQL: tabla `user_sessions` detrás de `ITicketStore`; sesiones concurrentes permitidas (ADR-018). |
 | PD-002 | Hash de contraseñas | F2-I4 | `PasswordHasher` de ASP.NET Core: PBKDF2-HMAC-SHA256, ~600.000 iteraciones (ADR-P-002). |
-| PD-003 | Mecanismo CSRF | F2-I1 | ADR-016: `SameSite=Lax` + validación de `Origin` + token `X-CSRF-TOKEN` ligado a sesión. |
+| PD-003 | Mecanismo CSRF | F2-I1 | ADR-016: `SameSite=Lax` + `X-CSRF-TOKEN` obligatorio en operaciones inseguras + validación de `Origin` + rotación vía `GET /auth/csrf`. |
 | PD-004 | Claves Data Protection | F2-I1 | Persistir en PostgreSQL (provider EF Core), rotación automática. |
 | PD-005 | Topología dev HTTPS | F2-I1 | ADR-017: HTTPS en dev (front 5173, back 5001), cookie host-only con `Secure`. |
 | PD-006 | Bootstrap SUPERUSER | F2-I1 | Seed organizacional mínimo; cuenta `superuser@organizacion` permanente (extiende D-28, ADR-019). |
@@ -21,7 +21,7 @@
 | PD-009 | Gestor de paquetes | F2-I1 | pnpm vía `corepack enable`. |
 | PD-010 | Framework de pruebas frontend | F2-I2 | Vitest + React Testing Library + jsdom, coverage V8. |
 | PD-011 | Versión PostgreSQL | F2-I1 | PostgreSQL 18.x, tag fijado en `docker-compose`. |
-| PD-012 | Umbrales de bloqueo | F2-I4 | Fijos: 3 intentos por identificador y 5 por IP (15 min), `429` con `Retry-After`. |
+| PD-012 | Umbrales de bloqueo | F2-I4 | Fijos: 3 intentos fallidos por identificador y 5 por IP (15 min), `429` con `Retry-After`; sólo fallos incrementan y el login exitoso reinicia ambos. |
 | PD-013 | Política de contraseñas | F2-I4 | Defaults NIST (mín. 12) + parámetros configurables por SUPERUSER, no retroactivo. |
 | PD-014 | Dominios de correo interno | F2-I4 | Allowlist en `SystemSetting` (SUPERUSER); seed con `organizacion`. |
 | PD-015 | Sesiones al cambiar contraseña | F2-I4 | Invalidar todas las demás sesiones del usuario. |
@@ -37,12 +37,12 @@
 ### F2-I1 — Decisiones de arquitectura y stack
 
 #### PD-001 — Almacén de sesiones
-- **Decisión:** sesiones en PostgreSQL: tabla `user_sessions` detrás de `ITicketStore` (base de ADR-018). Se persiste una fila por login; `membership_version` habilita invalidación en bloque ante cambios de roles/permisos; la cookie guarda solo el token de sesión, no la sesión serializada.
+- **Decisión:** sesiones en PostgreSQL: tabla `user_sessions` detrás de `ITicketStore` (base de ADR-018). Se persiste una fila por login; un login exitoso no invalida las sesiones anteriores y pueden coexistir varias sesiones del mismo usuario; `membership_version` habilita invalidación en bloque ante cambios de roles/permisos; la cookie guarda solo el token de sesión, no la sesión serializada. PD-001 resuelve únicamente el almacenamiento; la duración de 60 minutos deslizantes sigue gobernada por D-07 y no se altera por esta decisión. La invalidación de las demás sesiones al cambiar la contraseña propia se rige por PD-015.
 - **Justificación:** usa el stack aprobado sin componentes nuevos; sesiones consultables e invalidables por usuario; sobrevive reinicios sin configuración adicional. El costo de validar en cada request es irrelevante a esta escala con índice por token.
 - **Alternativa descartada:** caché distribuida (Redis/`IDistributedCache`): agrega infraestructura adicional para una necesidad que PostgreSQL cubre con menor complejidad operativa. La invalidación por usuario es posible con ambas alternativas.
 
 #### PD-003 — Mecanismo CSRF (ADR-016)
-- **Decisión:** cookie de sesión `SameSite=Lax`; validación de `Origin`/`Referer` contra allowlist absoluta (nunca confiar en `Host`); token CSRF en header `X-CSRF-TOKEN`, sin estado, ligado a la sesión (HMAC sobre el ID de sesión con clave de Data Protection); distribución vía `GET /api/v1/auth/csrf` con token pre-sesión para el login y mitigación de login-CSRF.
+- **Decisión:** cookie de sesión `SameSite=Lax`; `X-CSRF-TOKEN` obligatorio en todas las operaciones inseguras, incluso cuando `Origin` es válido; validación de `Origin` contra allowlist absoluta (nunca confiar en `Host`; `Referer` solo diagnóstico); token CSRF sin estado, ligado a la sesión (HMAC sobre el ID de sesión con clave de Data Protection); distribución vía `GET /api/v1/auth/csrf` con token pre-sesión para el login y rotación a token de sesión después del login. El cliente debe solicitar el token nuevo mediante `GET /api/v1/auth/csrf`.
 - **Alternativas descartadas:** token server-side por sesión en `user_sessions` (acopla CSRF a la tabla de sesiones y no cubre pre-sesión) y `SameSite=Strict` solo (rompe navegaciones entrantes legítimas y no cubre login-CSRF).
 
 #### PD-004 — Persistencia de claves Data Protection
@@ -56,7 +56,7 @@
 - **Alternativa descartada:** HTTP en dev (obliga a apagar `Secure` en dev e impide probar la validación de `Origin` en condiciones reales).
 
 #### PD-006 — Bootstrap del SUPERUSER inicial (extiende D-28; ADR-019)
-- **Decisión:** seed organizacional mínimo: el seed crea una `Direction` y una `Area` mínimas (convención documentada) y la `UserAreaMembership` activa para la cuenta bootstrap. La cuenta es explícita: **`superuser@organizacion`** (identificador de login del seed).
+- **Decisión:** seed organizacional mínimo: el seed crea una `Direction` y una `Area` mínimas (convención documentada) y la `UserAreaMembership` activa para la cuenta bootstrap. La cuenta es explícita: **`superuser@organizacion`** (identificador de login del seed). La contraseña inicial se genera como provisional conforme a PD-007; D-28 queda superado en este punto.
 - **Operación:** la cuenta del desarrollador **no se da de baja nunca**: permanece activa como respaldo durante todo el ciclo de vida de la organización. Tras la activación, el SUPERUSER puede reorganizar la estructura real y (si lo necesita) dar de baja lógica los registros organizacionales del seed, dejando los registros "iniciales" como trazabilidad.
 - **Consecuencia registrada:** para que la cuenta siga siendo usable, su membresía debe permanecer activa (mantener el área seed activa o reasignar la membresía si se reorganiza la estructura); no se elimina nada del seed sin otra membresía activa del SUPERUSER que lo ampare.
 - **Alternativa descartada:** excepción de membresía para SUPERUSER (rompe la invariante de login por membresía y obliga a casos especiales en autorización).
@@ -103,7 +103,7 @@
 - **Alternativas descartadas:** URL con token entregada manualmente y activación self-service con página `/activar`.
 
 #### PD-012 — Umbrales de bloqueo y rate limiting
-- **Decisión:** umbrales fijos endurecidos: 3 intentos fallidos por identificador (usuario/correo) → bloqueo 15 min; 5 intentos fallidos por IP en ventana de 15 min → `429` con `Retry-After`. Contadores se limpian con login exitoso. Valores en constantes de código documentadas (no BD en v1).
+- **Decisión:** umbrales fijos endurecidos: 3 intentos fallidos por identificador (usuario/correo) → bloqueo 15 min; 5 intentos fallidos por IP en ventana de 15 min → `429` con `Retry-After`. Sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia ambos contadores (identificador e IP). Los umbrales permanecen en constantes de código documentadas; los contadores se persisten en PostgreSQL (PD-001).
 - **Alternativa descartada:** escalado progresivo (complejidad extra sin necesidad a esta escala).
 
 #### PD-013 — Política de contraseñas: valores y configuración
@@ -116,7 +116,7 @@
 - **Alternativa descartada:** lista fija en código (requiere versión nueva ante cambios de dominio).
 
 #### PD-015 — Invalidación de otras sesiones al cambiar la contraseña propia
-- **Decisión:** al cambiar la contraseña propia se invalidan (se eliminan) todas las demás sesiones del `user_id`, manteniendo solo la sesión actual. Elimina el riesgo residual registrado como R-002. Coste UX: las otras pestañas piden re-login.
+- **Decisión:** al cambiar la contraseña propia se invalidan (se eliminan) todas las demás sesiones del `user_id`, manteniendo solo la sesión actual. Esta es la excepción a la coexistencia de sesiones: un login exitoso no invalida las sesiones anteriores. Elimina el riesgo residual registrado como R-002. Coste UX: las otras pestañas piden re-login.
 
 #### PD-016 — Edición de `username`
 - **Decisión:** `username` **inmutable**, igual que el correo. Se deriva del correo institucional (parte local del `email`): en el alta se resuelven juntos, sin tipeo libre del username, y así se evitan errores de tipeo. Corrección ante error: baja del usuario (sin asignaciones) + alta correcta. Elimina el riesgo residual registrado como R-003.

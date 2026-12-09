@@ -1,12 +1,17 @@
 using GestionTickets.Domain.Entities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace GestionTickets.Infrastructure.Persistence;
 
 public sealed class GestionTicketsDbContext(DbContextOptions<GestionTicketsDbContext> options)
-    : DbContext(options)
+    : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
+
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public DbSet<UserAreaMembership> UserAreaMemberships => Set<UserAreaMembership>();
 
@@ -33,6 +38,8 @@ public sealed class GestionTicketsDbContext(DbContextOptions<GestionTicketsDbCon
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
 
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+
+    public DbSet<LoginAttempt> LoginAttempts => Set<LoginAttempt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

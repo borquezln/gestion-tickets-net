@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace GestionTickets.Api.Configuration;
 
 public static class ApiServiceCollectionExtensions
@@ -17,6 +19,13 @@ public static class ApiServiceCollectionExtensions
             .Get<CorsSettings>() ?? new CorsSettings();
 
         corsSettings.Validate();
+
+        services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+            options.SerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.SnakeCaseLower;
+            options.SerializerOptions.PropertyNameCaseInsensitive = true;
+        });
 
         services.Configure<CorsSettings>(configuration.GetSection(CorsSettings.SectionName));
         services.AddCors(options =>

@@ -97,9 +97,13 @@ gestion-tickets-net/
 
 Las referencias entre proyectos se materializaron exactamente con la dirección anterior. `Api` referencia a las tres capas; no existe ninguna referencia desde `Domain` hacia otras capas. Las pruebas de persistencia viven en `tests/GestionTickets.Infrastructure.Tests` y referencian `Infrastructure`.
 
+F2-I4.1 agrega la persistencia de sesiones (`user_sessions`) y de claves Data Protection (`DataProtectionKeys`), la implementación de `ITicketStore` y su registro en la composición de `Infrastructure`. F2-I4.3 agrega la configuración de autenticación por cookie con `ITicketStore`, expiración deslizante de 60 minutos, actualización de `last_activity_at` en cada request autenticado y revalidación de sesión en cada solicitud. F2-I4.4 agrega los endpoints de login, logout, sesión actual y CSRF, el middleware CSRF con `X-CSRF-TOKEN` obligatorio y los contadores de intentos fallidos en PostgreSQL; un login exitoso reinicia ambos contadores y no invalida las sesiones anteriores.
+
 ### 4.2 Estructura interna
 
 Las carpetas se crearon como estructura de trabajo; las que aún no tienen código contienen un `.gitkeep`. `Directory.Build.props` centraliza `Nullable`, `ImplicitUsings` y `TreatWarningsAsErrors` para todos los proyectos. En F2-I3 se materializaron las entidades y enums de `Domain`, la persistencia de `Infrastructure` y el proyecto de pruebas de persistencia.
+
+F2-I4.2 agrega en `Application` abstracciones de configuración, servicios de política de contraseñas, hash, contraseña provisional y reglas de identidad de usuario; en `Infrastructure` agrega lector/escritor de `SystemSetting` y el bootstrap idempotente del SUPERUSER. Se incorpora el proyecto de pruebas unitarias `GestionTickets.Application.Tests`.
 
 ```text
 backend/src/GestionTickets.Domain/
@@ -117,6 +121,7 @@ backend/src/GestionTickets.Application/
 
 backend/src/GestionTickets.Infrastructure/
 ├── DependencyInjection/
+├── Security/
 └── Persistence/
     ├── Configurations/
     ├── Migrations/

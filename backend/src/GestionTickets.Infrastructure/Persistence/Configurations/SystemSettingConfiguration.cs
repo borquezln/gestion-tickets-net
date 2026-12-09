@@ -10,7 +10,9 @@ internal sealed class SystemSettingConfiguration : IEntityTypeConfiguration<Syst
     {
         builder.ToTable("system_settings", table =>
         {
-            table.HasCheckConstraint("ck_system_settings_key", "key IN ('TIMEZONE')");
+            table.HasCheckConstraint(
+                "ck_system_settings_key",
+                "key IN ('TIMEZONE', 'PASSWORD_POLICY', 'EMAIL_DOMAINS')");
             table.HasCheckConstraint("ck_system_settings_value", "btrim(value) <> ''");
             table.HasCheckConstraint("ck_system_settings_version", "version >= 0");
         });
@@ -37,6 +39,6 @@ internal sealed class SystemSettingConfiguration : IEntityTypeConfiguration<Syst
         builder.HasIndex(setting => setting.UpdatedByUserId)
             .HasDatabaseName("ix_system_settings_updated_by_user_id");
 
-        builder.HasData(SeedData.Timezone);
+        builder.HasData(SeedData.Timezone, SeedData.PasswordPolicy, SeedData.EmailDomains);
     }
 }

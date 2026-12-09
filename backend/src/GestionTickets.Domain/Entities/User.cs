@@ -20,6 +20,10 @@ public sealed class User
 
     public DateTimeOffset? PasswordSetAt { get; set; }
 
+    public bool PasswordMustChange { get; set; }
+
+    public DateTimeOffset? ProvisionalPasswordExpiresAt { get; set; }
+
     public UserStatus Status { get; set; } = UserStatus.ACTIVE;
 
     public DateTimeOffset? DeactivatedAt { get; set; }

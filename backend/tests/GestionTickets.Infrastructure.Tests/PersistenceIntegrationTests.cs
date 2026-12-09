@@ -56,8 +56,9 @@ public sealed class PersistenceIntegrationTests(PostgresFixture fixture)
         Assert.Equal(SeedData.AreaId, membership.AreaId);
         Assert.Equal(RoleCode.SUPERUSER, (await db.Roles.SingleAsync(role => role.Id == membership.RoleId)).Code);
 
-        var setting = await db.SystemSettings.SingleAsync();
-        Assert.Equal(SettingKey.TIMEZONE, setting.Key);
+        Assert.Equal(3, await db.SystemSettings.CountAsync());
+
+        var setting = await db.SystemSettings.SingleAsync(item => item.Key == SettingKey.TIMEZONE);
         Assert.Equal("America/Argentina/Buenos_Aires", setting.Value);
 
         var sequenceCount = await db.Database
@@ -86,6 +87,22 @@ public sealed class PersistenceIntegrationTests(PostgresFixture fixture)
             CreateUser(Guid.NewGuid().ToString("N"), username: user.Username.ToUpperInvariant()));
         await AssertUniqueViolationAsync(
             CreateUser(Guid.NewGuid().ToString("N"), email: user.Email.ToUpperInvariant()));
+    }
+
+    [Fact]
+    public async Task Username_case_variants_cannot_coexist()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var user = CreateUser(suffix, username: $"User-{suffix}");
+
+        await using (var db = _fixture.CreateContext())
+        {
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+        }
+
+        await AssertUniqueViolationAsync(
+            CreateUser(Guid.NewGuid().ToString("N"), username: user.Username.ToUpperInvariant()));
     }
 
     [Fact]
@@ -315,7 +332,7 @@ public sealed class PersistenceIntegrationTests(PostgresFixture fixture)
         await using var db = _fixture.CreateContext();
 
         var key = await db.Database
-            .SqlQueryRaw<string>("SELECT key AS \"Value\" FROM system_settings")
+            .SqlQueryRaw<string>("SELECT key AS \"Value\" FROM system_settings WHERE key = 'TIMEZONE'")
             .SingleAsync();
 
         Assert.Equal("TIMEZONE", key);

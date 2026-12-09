@@ -82,16 +82,16 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 ### 2.5 Seguridad de transporte
 
 - HTTPS obligatorio.
-- Cookie de sesión `HttpOnly`, `Secure` y `SameSite` (D-07).
+- Cookie de sesión `HttpOnly`, `Secure` y `SameSite=Lax` (D-07).
 - No se usa token en `localStorage`.
 - CORS restringido al origen del frontend.
-- CSRF según el mecanismo de cookie/sesión que se defina en Fase 2.
+- CSRF: `X-CSRF-TOKEN` obligatorio en todas las operaciones inseguras (POST, PUT, PATCH, DELETE), incluso cuando `Origin` sea válido. `Origin` se valida contra la allowlist cuando está presente y no se confía en `Host`. El token se obtiene o rota mediante `GET /api/v1/auth/csrf` (PD-003, ADR-016).
 
 ## 3. Mapa de recursos
 
 | Recurso | Ruta base | Operaciones principales |
 |---|---|---|
-| Sesión | `/auth` | Login, logout, sesión actual. |
+| Sesión | `/auth` | Login, logout, sesión actual y token CSRF. |
 | Perfil propio | `/me` | Consultar, editar, cambiar contraseña. |
 | Usuarios | `/users` | Listar, crear, consultar, editar, baja, alta, membresías, contraseña, asignables. |
 | Roles | `/roles` | Listar y consultar; sólo lectura. |
@@ -106,6 +106,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 ## 4. Modelo común de errores
 
 ### 4.1 Estructura
+
+Este es el contrato canónico de errores (`ErrorResponse`). `security-design.md` §15 y el resto de la documentación lo referencian sin redefinir campos.
 
 | Campo | Tipo | Descripción |
 |---|---|---|
@@ -127,7 +129,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | `204` | Operación sin contenido. |
 | `400` | Petición mal formada. |
 | `401` | No autenticado o sesión expirada. |
-| `403` | Autenticado pero sin permiso. |
+| `403` | Autenticado sin permiso o fallo de validación CSRF. |
 | `404` | Recurso inexistente o fuera de alcance. |
 | `409` | Conflicto de estado, duplicado, concurrencia o regla de negocio. |
 | `413` | Archivo o payload demasiado grande. |
@@ -143,7 +145,9 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 |---|---|
 | `AUTH_INVALID_CREDENTIALS` | Credenciales inválidas o usuario inactivo. |
 | `AUTH_SESSION_EXPIRED` | Sesión expirada. |
+| `AUTH_RATE_LIMITED` | Demasiados intentos de inicio de sesión. |
 | `AUTH_FORBIDDEN` | Sin permiso. |
+| `CSRF_VALIDATION_FAILED` | Validación CSRF fallida. |
 | `USER_DUPLICATE_LEGAJO` | Legajo duplicado. |
 | `USER_DUPLICATE_USERNAME` | Usuario duplicado. |
 | `USER_DUPLICATE_EMAIL` | Correo duplicado. |
@@ -192,7 +196,10 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Entrada | `identifier` (usuario o correo, D-38), `password`. |
 | Salida | `user` (id, legajo, nombre, correo, `last_login_at`), `memberships` (área + rol), `permissions`, `expires_at`. |
 | Validaciones | Campos obligatorios; credenciales válidas; usuario `ACTIVE`; al menos una membresía activa. |
-| Errores | `401` (`AUTH_INVALID_CREDENTIALS`), `422`, `429`. |
+| CSRF | `X-CSRF-TOKEN` obligatorio con un token pre-sesión válido; si `Origin` está presente, además debe pertenecer a la allowlist. |
+| Sesiones | Un login exitoso crea una sesión nueva y no invalida las sesiones anteriores del mismo usuario. |
+| Rate limiting | Sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia los contadores por identificador y por IP. |
+| Errores | `401` (`AUTH_INVALID_CREDENTIALS`), `403` (`CSRF_VALIDATION_FAILED`), `422`, `429` (`AUTH_RATE_LIMITED`). |
 | Reglas | RN-011, RN-012, RN-015, RN-016, RN-019. |
 
 ### 5.2 `POST /api/v1/auth/logout`
@@ -203,7 +210,8 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Autorización | Autenticado. |
 | Entrada | Ninguna. |
 | Salida | `204`. |
-| Errores | `401` si la sesión ya no existe. |
+| CSRF | `X-CSRF-TOKEN` obligatorio con el token de la sesión. |
+| Errores | `401` si la sesión ya no existe; `403` (`CSRF_VALIDATION_FAILED`) si falta o no coincide el token. |
 
 ### 5.3 `GET /api/v1/auth/session`
 
@@ -214,6 +222,17 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Salida | Usuario, membresías, permisos, `expires_at`. |
 | Errores | `401`. |
 | Reglas | RN-011, RN-012. |
+
+### 5.4 `GET /api/v1/auth/csrf`
+
+| Aspecto | Definición |
+|---|---|
+| Propósito | Obtener el token CSRF pre-sesión o de sesión y rotarlo. |
+| Autorización | Pública; si hay sesión, emite el token de sesión. |
+| Entrada | Ninguna. |
+| Salida | `token` (string). |
+| Reglas | Antes del login emite un token pre-sesión de corta duración; después del login emite un token vinculado a la sesión. Tras un login exitoso, el cliente debe solicitar un token nuevo mediante este endpoint; el token pre-sesión deja de ser válido. El token se envía en `X-CSRF-TOKEN`. |
+| Errores | No aplica. |
 
 > No se define `POST /auth/refresh`: la sesión de servidor con cookie deslizante no lo requiere (D-07). Si en Fase 2 se adopta otro mecanismo, se documentará.
 
@@ -328,11 +347,11 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Aspecto | Definición |
 |---|---|
 | Autorización | `P-USER_RESET_PASSWORD`, `S-GLOBAL`. |
-| Entrada | `new_password`, `confirm_password`. |
-| Validaciones | Coincidencia y política. |
-| Salida | `204`. |
-| Errores | `422`, `404`. |
-| Efectos | Invalida sesiones; audita. |
+| Entrada | Ninguna. |
+| Salida | `200` con la contraseña provisional generada y su fecha de vencimiento; la credencial se muestra una única vez. |
+| Validaciones | Usuario existente y elegible para blanqueo. |
+| Errores | `404`, `422`. |
+| Efectos | Genera una contraseña provisional de 12 caracteres (PD-007), la almacena hasheada, invalida las sesiones del usuario, registra auditoría y evento de seguridad. |
 
 ### 7.9 `GET /api/v1/users/assignable`
 
@@ -723,7 +742,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 
 | Caso de uso | Operación(es) |
 |---|---|
-| UC-AUT-01 | `POST /auth/login`. |
+| UC-AUT-01 | `GET /auth/csrf`, `POST /auth/login`. |
 | UC-AUT-02 | `POST /auth/logout`. |
 | UC-AUT-03 | `GET /auth/session`. |
 | UC-AUT-04 | `GET /me`. |
@@ -764,6 +783,9 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | Operación | Permiso | Alcance |
 |---|---|---|
 | `POST /auth/login` | Público | — |
+| `GET /auth/csrf` | Público | — |
+| `POST /auth/logout` | Autenticado | — |
+| `GET /auth/session` | Autenticado | — |
 | `GET /me` | `P-PROFILE_VIEW` | `S-SELF` |
 | `PATCH /me` | `P-PROFILE_EDIT` | `S-SELF` |
 | `PUT /me/password` | `P-PROFILE_CHANGE_PASSWORD` | `S-SELF` |
@@ -813,5 +835,7 @@ Límites de primera versión: `page_size` por defecto 20, máximo 100. Ajuste de
 | D-37 | Configuración | `/settings` sólo `timezone`. |
 | D-38 | Login/último acceso | `/auth/login`, `/me`, `last_login_at`. |
 | D-39 | Logs de seguridad | No expuestos en `/audit-events`; se registran en `SecurityEvent`. |
+
+Las decisiones de Fase 2 que completan este contrato son PD-001 (sesiones concurrentes), PD-003 (CSRF), PD-012 (rate limiting) y PD-015 (invalidación al cambiar la contraseña propia); sus resoluciones están en `docs/definitions/architecture-definitions.md`.
 
 > Cualquier cambio en estos contratos debe reflejarse en `use-cases.md`, `roles-and-permissions.md` y `open-decisions.md`.

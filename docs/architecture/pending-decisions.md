@@ -12,9 +12,9 @@
 
 | ID | Descripción | Estado | Impacto | Incremento límite |
 |---|---|---|---|---|
-| PD-001 | Almacén de sesiones: PostgreSQL (`ITicketStore`) vs caché distribuida | [A] | Medio | F2-I1 → PostgreSQL (`user_sessions`, ADR-018) |
+| PD-001 | Almacén de sesiones: PostgreSQL (`ITicketStore`) vs caché distribuida | [A] | Medio | F2-I1 → PostgreSQL (`user_sessions`, ADR-018); sesiones concurrentes permitidas |
 | PD-002 | Algoritmo de hash: PBKDF2 vs Argon2id | [A] | Medio | F2-I4 → PBKDF2 (`PasswordHasher`, ~600.000 iteraciones) |
-| PD-003 | Mecanismo CSRF: SameSite + Origin + token | [A] | Alto | F2-I1 → ratifica ADR-016 |
+| PD-003 | Mecanismo CSRF: SameSite + Origin + token obligatorio | [A] | Alto | F2-I1 → ratifica ADR-016; token obligatorio y rotación vía `GET /auth/csrf` |
 | PD-004 | Persistencia de claves Data Protection | [A] | Medio | F2-I1 → PostgreSQL (provider EF Core) |
 | PD-005 | Topología dev HTTPS y certificados | [A] | Medio | F2-I1 → ratifica ADR-017 (HTTPS en dev) |
 | PD-006 | Bootstrap SUPERUSER: seed organizacional mínimo vs excepción de membresía | [A] | Alto | F2-I1 → seed mínimo, cuenta `superuser@organizacion` permanente |
@@ -28,7 +28,7 @@
 
 | ID | Descripción | Estado | Impacto | Incremento límite |
 |---|---|---|---|---|
-| PD-012 | Umbrales de bloqueo y rate limiting | [A] | Medio | F2-I4 → 3 intentos por identificador / 5 por IP, 15 min |
+| PD-012 | Umbrales de bloqueo y rate limiting | [A] | Medio | F2-I4 → 3 intentos fallidos por identificador / 5 por IP, 15 min; login exitoso reinicia ambos |
 | PD-013 | Política de contraseñas: valores y configuración | [A] | Medio | F2-I4 → defaults NIST, configurable por SUPERUSER |
 | PD-014 | Dominios de correo interno | [A] | Medio | F2-I4 → allowlist en `SystemSetting` (seed: `organizacion`) |
 | PD-015 | Invalidación de otras sesiones al cambiar contraseña propia | [A] | Bajo/Medio | F2-I4 → se invalidan las demás sesiones |

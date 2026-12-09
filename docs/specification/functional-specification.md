@@ -498,7 +498,7 @@ Sin prescribir implementación React, la interfaz debe:
 | RN-016 | El correo es obligatorio y debe ser interno de la organización. | D-16 |
 | RN-017 | El nombre de usuario y el correo son únicos. | Q-013 |
 | RN-018 | El legajo es inmutable y único; identifica funcionalmente al usuario. | D-15, D-20 |
-| RN-019 | La política de contraseñas es configurable; hay bloqueo temporal y rate limiting; MFA fuera de alcance. | D-23 |
+| RN-019 | La política de contraseñas es configurable; hay bloqueo temporal y rate limiting por identificador e IP; sólo los intentos fallidos incrementan los contadores y un login exitoso reinicia ambos; MFA fuera de alcance. | D-23, PD-012 |
 | RN-020 | El blanqueo de contraseña usa la nueva contraseña y valida su coincidencia en servidor. | Q-009 |
 | RN-021 | La autogestión del perfil localiza al usuario por su legajo, no por el texto ingresado en el login. | Q-006 |
 
@@ -596,7 +596,7 @@ Sin prescribir implementación React, la interfaz debe:
 | RN-111 | `/settings` sólo expone `timezone` en la primera versión. | D-37 |
 | RN-112 | El login acepta usuario o correo; se registra `last_login_at`. | D-38 |
 | RN-113 | La auditoría de negocio se separa de los logs de seguridad; los eventos de seguridad no se exponen por `/audit-events`. | D-39 |
-| RN-114 | El seed crea un `SUPERUSER` inicial sin contraseña utilizable; la cuenta debe establecer contraseña mediante blanqueo/activación antes de operar. | D-28 |
+| RN-114 | El seed crea un `SUPERUSER` inicial con contraseña provisional generada conforme a PD-007; la cuenta debe cambiarla en el primer login. | PD-007 |
 | RN-115 | El responsable histórico de un cierre se reconstruye desde `TicketTimelineEntry`; no se duplica en `TicketClosure`. | Fase 1 |
 | RN-116 | La reapertura y la restauración no pueden conservar una asignación inválida; exigen reasignación o desasignación. | Fase 1 |
 | RN-117 | La eliminación y la restauración se registran como eventos históricos; los campos actuales de `Ticket` sólo reflejan la última operación. | Fase 1 |

@@ -113,7 +113,7 @@
 - **Impacto:** API y concurrencia.
 
 ### D-28 - Seed inicial
-- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. Las aclaraciones de la Fase 1 exigen que se cree sin contraseña utilizable; la activación con contraseña provisional se implementa en F2-I4 (PD-007).
+- **Decisión:** Seed de roles/permisos + un `SUPERUSER` inicial para el desarrollador. El seed genera una contraseña provisional conforme a PD-007; D-28 queda superado en este punto.
 - **Impacto:** Inicialización y seguridad.
 
 ### D-29 — Dirección del ticket
@@ -169,7 +169,7 @@
 | Reapertura/restauración con asignación inválida | Exige reasignación o desasignación antes de completar la operación. |
 | Trazabilidad de eliminaciones/restauraciones | Se registran como eventos históricos en `TicketTimelineEntry`; los campos actuales de `Ticket` sólo reflejan la última operación. |
 | Historial vs auditoría | `P-TICKET_VIEW_HISTORY` y `P-AUDIT_VIEW` permanecen separados; `AGENT` accede a auditoría sólo de sus tickets asignados. |
-| Seed del `SUPERUSER` inicial | Se crea sin contraseña utilizable; debe establecer contraseña antes de operar. |
+| Seed del `SUPERUSER` inicial | Se crea con contraseña provisional generada por el seed (PD-007); debe cambiarla en el primer login. |
 | Activación inicial del `SUPERUSER` | Requiere contraseña provisional de un solo uso, 12 caracteres, vencimiento de 72 horas y entrega segura en F2-I4 (PD-007). |
 
 ## 3. Contradicciones resueltas

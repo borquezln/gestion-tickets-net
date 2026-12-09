@@ -56,31 +56,34 @@
 |---|---|
 | **Actor** | Usuario activo. |
 | **Objetivo** | Acceder al sistema con credenciales válidas. |
-| **Precondiciones** | El usuario existe y está `ACTIVE`; correo obligatorio e interno. |
+| **Precondiciones** | El usuario existe y está `ACTIVE`; correo obligatorio e interno; el cliente obtuvo un token pre-sesión mediante `GET /auth/csrf`. |
 | **Permiso** | Público. |
 | **Alcance** | No aplica. |
 
 **Flujo principal:**
 
-1. El usuario ingresa su identificador (usuario o correo) y contraseña (D-38).
-2. El backend normaliza el identificador y busca al usuario por `username` o `email`.
-3. Verifica la contraseña contra el hash.
-4. Verifica que el usuario esté `ACTIVE`.
-5. Crea la sesión de servidor y emite cookie `HttpOnly`.
-6. Registra `last_login_at` (D-38).
-7. Devuelve identidad, membresías, roles y permisos efectivos.
-8. El frontend redirige al panel.
+1. El cliente obtiene un token pre-sesión mediante `GET /auth/csrf` y lo envía en `X-CSRF-TOKEN`.
+2. El usuario ingresa su identificador (usuario o correo) y contraseña (D-38).
+3. El backend normaliza el identificador y busca al usuario por `username` o `email`.
+4. Verifica la contraseña contra el hash.
+5. Verifica que el usuario esté `ACTIVE`.
+6. Crea una sesión nueva; no invalida las sesiones anteriores del mismo usuario.
+7. Registra `last_login_at` (D-38).
+8. Devuelve identidad, membresías, roles y permisos efectivos.
+9. El cliente obtiene el token de sesión mediante `GET /auth/csrf` y lo usa en operaciones inseguras.
+10. El frontend redirige al panel.
 
 **Flujos alternativos:**
 
 - A1. Credenciales inválidas: mensaje genérico, sin revelar si el usuario existe.
 - A2. Usuario `INACTIVE`: se rechaza con el mismo mensaje genérico.
 - A3. Usuario sin membresía activa: se rechaza; no tiene alcance.
-- A4. Rate limiting o bloqueo temporal: se aplica según D-23.
+- A4. Rate limiting o bloqueo temporal: sólo los intentos fallidos incrementan los contadores; un login exitoso reinicia ambos contadores por identificador e IP (D-23, PD-012).
 
 **Errores y restricciones:**
 
 - `401` por credenciales inválidas o usuario inactivo.
+- `403` (`CSRF_VALIDATION_FAILED`) si falta o no coincide el token pre-sesión.
 - La sesión expira por inactividad deslizante a los 60 minutos (D-07).
 - No se permite login de usuarios dados de baja (Q-001).
 - Se registra `last_login_at` en cada login exitoso (D-38).
@@ -95,21 +98,21 @@
 |---|---|
 | **Actor** | Usuario autenticado. |
 | **Objetivo** | Finalizar la sesión de forma segura. |
-| **Precondiciones** | Sesión activa. |
+| **Precondiciones** | Sesión activa y token CSRF de sesión. |
 | **Permiso** | Autenticado. |
 | **Alcance** | Propio. |
 
 **Flujo principal:**
 
-1. El usuario solicita cerrar sesión.
+1. El usuario solicita cerrar sesión; el cliente envía `X-CSRF-TOKEN`.
 2. El backend invalida la sesión de servidor.
-3. El frontend elimina el estado local y redirige al login.
+3. El frontend elimina el estado local y el token CSRF, y redirige al login.
 
 **Flujos alternativos:**
 
 - A1. La sesión ya expiró: se responde como cierre exitoso o `401`, según el contrato.
 
-**Errores y restricciones:** no se requiere confirmación adicional. Logout es control de seguridad, no regla de negocio.
+**Errores y restricciones:** no se requiere confirmación adicional. Logout es control de seguridad, no regla de negocio. Si falta o no coincide `X-CSRF-TOKEN`, se responde `403` (`CSRF_VALIDATION_FAILED`).
 
 **Reglas:** RN-011.
 
@@ -127,7 +130,7 @@
 
 **Flujo principal:**
 
-1. Cada operación autenticada renueva la marca de actividad.
+1. Cada request autenticado actualiza `last_activity_at` y `expires_at`.
 2. Si la inactividad supera 60 minutos, el backend invalida la sesión.
 3. El frontend recibe `401` y redirige al login con un mensaje de sesión expirada.
 

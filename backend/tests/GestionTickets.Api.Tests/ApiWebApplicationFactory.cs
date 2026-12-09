@@ -11,5 +11,6 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting(
             "ConnectionStrings:Default",
             "Host=localhost;Port=5432;Database=gestion_tickets_dev");
+        builder.UseSetting("Bootstrap:Superuser", "false");
     }
 }

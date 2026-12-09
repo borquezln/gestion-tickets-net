@@ -1,3 +1,4 @@
+using GestionTickets.Application.Features.Passwords;
 using GestionTickets.Domain.Entities;
 using GestionTickets.Domain.Enums;
 
@@ -142,6 +143,24 @@ internal static class SeedData
     {
         Key = SettingKey.TIMEZONE,
         Value = "America/Argentina/Buenos_Aires",
+        UpdatedAt = Timestamp,
+        UpdatedByUserId = SuperuserId,
+        Version = 1
+    };
+
+    public static readonly SystemSetting PasswordPolicy = new()
+    {
+        Key = SettingKey.PASSWORD_POLICY,
+        Value = PasswordPolicyOptions.DefaultJson,
+        UpdatedAt = Timestamp,
+        UpdatedByUserId = SuperuserId,
+        Version = 1
+    };
+
+    public static readonly SystemSetting EmailDomains = new()
+    {
+        Key = SettingKey.EMAIL_DOMAINS,
+        Value = "organizacion",
         UpdatedAt = Timestamp,
         UpdatedByUserId = SuperuserId,
         Version = 1

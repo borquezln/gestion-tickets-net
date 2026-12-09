@@ -202,6 +202,38 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GestionTickets.Domain.Entities.LoginAttempt", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("varchar(254)")
+                        .HasColumnName("key");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("window_start");
+
+                    b.HasKey("Scope", "Key")
+                        .HasName("pk_login_attempts");
+
+                    b.HasIndex("WindowStart")
+                        .HasDatabaseName("ix_login_attempts_window_start");
+
+                    b.ToTable("login_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_login_attempts_count", "count > 0");
+
+                            t.HasCheckConstraint("ck_login_attempts_scope", "scope IN ('IDENTIFIER', 'IP')");
+                        });
+                });
+
             modelBuilder.Entity("GestionTickets.Domain.Entities.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1206,7 +1238,7 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
 
                     b.ToTable("system_settings", null, t =>
                         {
-                            t.HasCheckConstraint("ck_system_settings_key", "key IN ('TIMEZONE')");
+                            t.HasCheckConstraint("ck_system_settings_key", "key IN ('TIMEZONE', 'PASSWORD_POLICY', 'EMAIL_DOMAINS')");
 
                             t.HasCheckConstraint("ck_system_settings_value", "btrim(value) <> ''");
 
@@ -1220,6 +1252,22 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             UpdatedByUserId = new Guid("3b24326f-5e40-4d5e-81eb-e58adb8eebfd"),
                             Value = "America/Argentina/Buenos_Aires",
+                            Version = 1
+                        },
+                        new
+                        {
+                            Key = "PASSWORD_POLICY",
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedByUserId = new Guid("3b24326f-5e40-4d5e-81eb-e58adb8eebfd"),
+                            Value = "{\"MinLength\":12,\"MaxLength\":64,\"RequireUppercase\":false,\"RequireDigit\":false,\"RequireSymbol\":false,\"BlockCommonPasswords\":true,\"RotationDays\":0,\"ProvisionalPasswordExpiryHours\":72}",
+                            Version = 1
+                        },
+                        new
+                        {
+                            Key = "EMAIL_DOMAINS",
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            UpdatedByUserId = new Guid("3b24326f-5e40-4d5e-81eb-e58adb8eebfd"),
+                            Value = "organizacion",
                             Version = 1
                         });
                 });
@@ -1591,9 +1639,17 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
+                    b.Property<bool>("PasswordMustChange")
+                        .HasColumnType("boolean")
+                        .HasColumnName("password_must_change");
+
                     b.Property<DateTimeOffset?>("PasswordSetAt")
                         .HasColumnType("timestamptz")
                         .HasColumnName("password_set_at");
+
+                    b.Property<DateTimeOffset?>("ProvisionalPasswordExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("provisional_password_expires_at");
 
                     b.Property<DateTimeOffset?>("ReactivatedAt")
                         .HasColumnType("timestamptz")
@@ -1643,6 +1699,7 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                             LastName = "Inicial",
                             Legajo = "BOOTSTRAP-SUPERUSER",
                             MembershipVersion = 1,
+                            PasswordMustChange = false,
                             Status = "ACTIVE",
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Username = "superuser",
@@ -1711,6 +1768,82 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             UserId = new Guid("3b24326f-5e40-4d5e-81eb-e58adb8eebfd")
                         });
+                });
+
+            modelBuilder.Entity("GestionTickets.Domain.Entities.UserSession", b =>
+                {
+                    b.Property<string>("SessionId")
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("session_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("IsRevoked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_revoked");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("issued_at");
+
+                    b.Property<DateTimeOffset>("LastActivityAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("last_activity_at");
+
+                    b.Property<int>("MembershipVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("membership_version");
+
+                    b.Property<string>("Ticket")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("ticket");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("SessionId")
+                        .HasName("pk_user_sessions");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_user_sessions_expires_at");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_user_sessions_user_id");
+
+                    b.HasIndex("UserId", "IsRevoked")
+                        .HasDatabaseName("ix_user_sessions_user_id_is_revoked");
+
+                    b.ToTable("user_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_sessions_membership_version", "membership_version >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FriendlyName")
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("friendly_name");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("text")
+                        .HasColumnName("xml");
+
+                    b.HasKey("Id")
+                        .HasName("pk_data_protection_keys");
+
+                    b.ToTable("DataProtectionKeys", (string)null);
                 });
 
             modelBuilder.Entity("GestionTickets.Domain.Entities.Area", b =>
@@ -1915,6 +2048,18 @@ namespace GestionTickets.Infrastructure.Persistence.Migrations
                     b.Navigation("Area");
 
                     b.Navigation("Role");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("GestionTickets.Domain.Entities.UserSession", b =>
+                {
+                    b.HasOne("GestionTickets.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_sessions_user_id");
 
                     b.Navigation("User");
                 });

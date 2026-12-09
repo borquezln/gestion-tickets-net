@@ -191,7 +191,7 @@ Dominio rico, autorización centralizada, validación en servidor, concurrencia 
 ### ADR-016 — Estrategia CSRF definida
 
 - **Estado:** [A] Aprobada (PD-003).
-- **Decisión:** ver `security-design.md` §10 (SameSite=Lax, validación de `Origin` sin confiar en `Host`, token anti-CSRF en `X-CSRF-TOKEN`, endpoint anónimo/pre-sesión, protección de login contra login-CSRF, tratamiento multipart y respuestas de fallo).
+- **Decisión:** ver `security-design.md` §10 (SameSite=Lax, `X-CSRF-TOKEN` obligatorio en todas las operaciones inseguras incluso con `Origin` válido, validación de `Origin` sin confiar en `Host`, endpoint anónimo/pre-sesión, rotación del token mediante `GET /auth/csrf` después del login, protección de login contra login-CSRF, tratamiento multipart y respuestas de fallo).
 
 ### ADR-017 — Topología de desarrollo y cookie host-only
 
@@ -201,7 +201,7 @@ Dominio rico, autorización centralizada, validación en servidor, concurrencia 
 ### ADR-018 — Almacenamiento y revocación de sesiones
 
 - **Estado:** [A] Aprobada (PD-001).
-- **Decisión:** ver `security-design.md` §4.4 y §12 (ITicketStore sobre PostgreSQL, tabla `user_sessions`, expiración deslizante, revocación, `membership_version`).
+- **Decisión:** ver `security-design.md` §4.2 y §4.4 (ITicketStore sobre PostgreSQL, tabla `user_sessions`, expiración deslizante, revocación, `membership_version`; un login exitoso crea una sesión nueva y no invalida las anteriores).
 
 ### ADR-019 — Bootstrap y activación inicial del SUPERUSER
 
